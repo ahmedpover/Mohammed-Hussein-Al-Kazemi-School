@@ -13,7 +13,7 @@ import Questions from './Questions.jsx';
 import Attendance from './Attendance.jsx';
 import AttendanceHistory from './AttendanceHistory.jsx';
 import Representatives from './Representatives.jsx';
-import { createChannel, createPost, createPoll, votePoll, formatDate, joinChannel, leaveChannel, removeChannel, removeLecture, removePost, saveInvite, saveLecture, loadData, loadPosts, deleteTeacher, loadChannelTeachers } from './cloudData.js';
+import { createChannel, updateChannel, createPost, createPoll, votePoll, formatDate, joinChannel, leaveChannel, removeChannel, removeLecture, removePost, saveInvite, saveLecture, loadData, loadPosts, deleteTeacher, loadChannelTeachers } from './cloudData.js';
 import './cloud.css';
 
 const SCHOOL = 'مدرسة الشيخ محمد حسين الكاظمي';
@@ -88,6 +88,7 @@ export default function CloudApp() {
       {page === 'attendance' && (role === 'admin' || isRep) && <Attendance representative={isRep} subjects={channels.map(x=>x.subject)} initialLessonId={requestedAttendanceLesson} />}
       {page === 'channels' && <Channels role={role} userId={user.id} channelTeachers={channelTeachers} channels={displayChannels} lectures={lectures} joined={joined} allowedSubjects={isTeacher ? identity.subjects : undefined} onOpenLecture={lectureId => { setSelectedLecture(lectureId); setPage('lectures'); }}
         onCreate={data => attempt(() => createChannel(user, data, identity.name), 'أُنشئت القناة')}
+        onUpdate={(channel,data) => attempt(() => updateChannel(channel,data), 'حُفظت معلومات القناة')}
         onJoin={id => attempt(() => joinChannel(user.id, id), 'انضممت إلى القناة').catch(() => {})}
         onLeave={id => attempt(() => leaveChannel(user.id, id), 'غادرت القناة').catch(() => {})}
         onPost={(id, post) => attempt(() => createPost(user, id, post), 'نُشرت الرسالة')}

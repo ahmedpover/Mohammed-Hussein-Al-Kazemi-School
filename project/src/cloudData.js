@@ -12,6 +12,7 @@ export const loadData=()=>api('/data');
 export const loadPosts=id=>api(`/channels/${id}/posts`);
 export const saveInvite=payload=>json('/invites','POST',payload);
 export const createChannel=async(_user,data)=>{const result=await json('/channels','POST',data);return result.id;};
+export const updateChannel=(channel,data)=>json(`/channels/${channel.id}`,'PATCH',data);
 export const removeChannel=channel=>api(`/channels/${channel.id}`,{method:'DELETE'});
 export const joinChannel=(_uid,id)=>api(`/channels/${id}/join`,{method:'POST'});
 export const leaveChannel=(_uid,id)=>api(`/channels/${id}/join`,{method:'DELETE'});

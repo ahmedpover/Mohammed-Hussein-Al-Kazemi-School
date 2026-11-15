@@ -353,3 +353,18 @@
 .app.dark .channel-conversation .channel-poll-meter {background:rgba(142,206,151,.2)}
 .app.dark .channel-conversation .channel-image-missing {border-color:#577568;color:#f0f4eb}
 .app.dark .channel-conversation .channel-poll .form-error {color:#ffd1ce}
+
+/* Compact rectangular channel cards – shared by desktop and mobile. */
+.channel-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:11px}
+.channel-card{display:grid;grid-template-columns:43px minmax(0,1fr);column-gap:13px;row-gap:10px;align-items:start;justify-items:stretch;padding:15px 17px;min-height:0;border-radius:7px}
+.channel-card-icon{width:42px;height:42px;margin:0;grid-row:1}
+.channel-card-info{min-width:0;display:grid;justify-items:start;gap:4px;grid-column:2}
+.channel-card h4{font-size:17px;line-height:1.45;margin:0;overflow-wrap:anywhere}
+.channel-card .channel-subject{font-size:11px}
+.channel-card code{font-size:11px;padding:3px 7px}
+.channel-card-bottom{grid-column:1/-1;margin:0;padding-top:10px;min-height:28px}
+.channel-detail-actions{gap:12px;flex-wrap:wrap}
+.admin-channel-choice{display:flex!important;align-items:center;gap:9px;font-weight:700}
+.admin-channel-choice input{width:18px;height:18px;accent-color:var(--teal)}
+@media(max-width:700px){.channel-grid{grid-template-columns:1fr}}
+@media(max-width:620px){.channel-card{padding:12px 14px;column-gap:11px;row-gap:8px}.channel-card h4{font-size:16px}.channel-card-icon{width:38px;height:38px}.channel-card-bottom{padding-top:8px}}

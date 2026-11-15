@@ -284,17 +284,31 @@ app.post('/api/channels',requireUser,wrap(async(req,res)=>{
  if(!valid(name,70)||!valid(subject,80)||!valid(book,100)||typeof description!=='string'||description.length>180||!/^([a-z][a-z0-9_]{3,23})$/.test(handle)) throw fail(400,'تحقق من اسم القناة والكتاب والمعرّف.');
  let assignedId=req.actor.id,assignedName=req.actor.name;
  if(req.actor.role==='admin') {
+  if(teacherId===null || teacherId===undefined || teacherId==='') { assignedId=req.actor.id; assignedName=req.actor.name; } else {
   if(typeof teacherId!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(teacherId)) throw fail(400,'اختر الأستاذ صاحب القناة.');
   const {rows}=await query(`SELECT u.id,i.name,i.subjects FROM users u JOIN invites i ON i.email=u.email WHERE u.id=$1 AND u.role='teacher' AND i.active=true`,[teacherId]);
   const teacher=rows[0];
   if(!teacher) throw fail(400,'الأستاذ غير مسجّل أو حسابه غير مفعّل.');
   if(!Array.isArray(teacher.subjects)||!teacher.subjects.includes(subject)) throw fail(403,'هذه المادة ليست ضمن المواد المعتمدة للأستاذ المختار.');
   assignedId=teacher.id;assignedName=teacher.name;
+  }
  } else { teaches(req,subject); }
  const channelId=id();
  try { await query('INSERT INTO channels(id,handle,name,subject,book,description,owner_id,teacher_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[channelId,handle,name.trim(),subject,book.trim(),description.trim(),assignedId,assignedName]); }
  catch(e){if(e.code==='23505')throw fail(409,'هذا المعرّف مستخدم لقناة أخرى.');throw e;}
  res.status(201).json({id:channelId});
+}));
+app.patch('/api/channels/:id',requireUser,wrap(async(req,res)=>{
+ const {name,handle,book}=req.body||{};
+ const description=req.body?.description??'';
+ const normalized=typeof handle==='string'?handle.trim().replace(/^@/,'').toLowerCase():'';
+ if(!valid(name,70)||!valid(book,100)||typeof description!=='string'||description.length>180||!/^([a-z][a-z0-9_]{3,23})$/.test(normalized))throw fail(400,'تحقق من اسم القناة والكتاب والمعرّف.');
+ const {rows}=await query('SELECT id,owner_id FROM channels WHERE id=$1',[req.params.id]);
+ if(!rows.length)throw fail(404,'القناة غير موجودة.');
+ if(req.actor.role!=='admin' && !(req.actor.role==='teacher'&&rows[0].owner_id===req.actor.id))throw fail(403,'تعديل معلومات القناة متاح للإدارة أو للأستاذ صاحب القناة فقط.');
+ try {await query('UPDATE channels SET name=$1,handle=$2,book=$3,description=$4 WHERE id=$5',[name.trim(),normalized,book.trim(),description.trim(),req.params.id]);}
+ catch(error){if(error.code==='23505')throw fail(409,'هذا المعرّف مستخدم لقناة أخرى.');throw error;}
+ res.json({ok:true});
 }));
 app.delete('/api/channels/:id',requireUser,wrap(async(req,res)=>{ if(req.actor.role==='representative')throw fail(403,'الممثل لا يستطيع حذف القناة.'); await owner(req,'channels',req.params.id); await query('DELETE FROM channels WHERE id=$1',[req.params.id]); res.json({ok:true}); }));
 app.post('/api/channels/:id/join',requireUser,wrap(async(req,res)=>{ const {rowCount}=await query('SELECT 1 FROM channels WHERE id=$1',[req.params.id]); if(!rowCount) throw fail(404,'القناة غير موجودة.'); await query('INSERT INTO memberships(user_id,channel_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.actor.id,req.params.id]); res.json({ok:true}); }));
