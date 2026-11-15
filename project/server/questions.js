@@ -74,7 +74,6 @@ const QUESTION_SQL = `SELECT q.id,q.topic,q.title,q.body,q.audience,q.student_id
 export function createQuestionsRouter({query,id,requireUser,fail,pushStudent}) {
   const router=Router();
   router.use(requireUser);
-  router.use((req,res,next)=>{if(req.actor.role==='representative')return next(fail(403,'هذا القسم غير متاح لحساب ممثل الشعبة.'));next();});
   const upload=multer({storage:multer.memoryStorage(),limits:{files:2,fileSize:MAX_AUDIO,fields:4,fieldSize:9000}});
   async function getQuestion(questionId) {
     if (!isUUID(questionId)) throw fail(404,'السؤال غير موجود.');
@@ -95,7 +94,7 @@ export function createQuestionsRouter({query,id,requireUser,fail,pushStudent}) {
   }
 
   router.get('/teachers',wrapped(async(req,res)=>{
-    if(req.actor.role!=='student') throw fail(403,'هذه القائمة مخصصة للطلاب.');
+    if(!['student','representative'].includes(req.actor.role)) throw fail(403,'هذه القائمة مخصصة للطلاب.');
     const {rows}=await query(`SELECT DISTINCT u.id,i.name FROM memberships m
       JOIN channels c ON c.id=m.channel_id
       JOIN users u ON u.id=c.owner_id
@@ -115,7 +114,7 @@ export function createQuestionsRouter({query,id,requireUser,fail,pushStudent}) {
   }));
 
   router.post('/',wrapped(async(req,res)=>{
-    if(req.actor.role!=='student') throw fail(403,'إرسال الأسئلة متاح للطلاب فقط.');
+    if(!['student','representative'].includes(req.actor.role)) throw fail(403,'إرسال الأسئلة متاح للطلاب فقط.');
     const {topic,title,body}=req.body||{};
     const teacherId=req.body?.teacherId ?? null;
     if (!TOPICS.includes(topic) || !trim(title) || trim(title).length>120 || !trim(body) || trim(body).length>5000)

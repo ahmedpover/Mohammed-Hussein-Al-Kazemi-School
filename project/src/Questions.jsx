@@ -3,6 +3,7 @@ import { ArrowRight, AudioLines, BookOpen, Check, Clock3, FileQuestion, Globe2, 
 import { api, json } from './api.js';
 import './questions.css';
 
+const studentRole = role => role === 'student' || role === 'representative';
 const TOPICS=['الفقه','الأصول','النحو','المنطق','العقائد','اللغة العربية','أخرى'];
 const prettyDate=date=>new Intl.DateTimeFormat('ar-IQ',{dateStyle:'medium',timeStyle:'short'}).format(new Date(date));
 const short=(value,max=125)=>value?.length>max?`${value.slice(0,max)}…`:value;
@@ -10,7 +11,7 @@ const short=(value,max=125)=>value?.length>max?`${value.slice(0,max)}…`:value;
 export default function Questions({role,userId}) {
   const [list,setList]=useState([]);
   const [teachers,setTeachers]=useState([]);
-  const [filter,setFilter]=useState(role==='student'?'mine':role==='teacher'?'direct':'all');
+  const [filter,setFilter]=useState(studentRole(role)?'mine':role==='teacher'?'direct':'all');
   const [search,setSearch]=useState('');
   const [selected,setSelected]=useState(null);
   const [answers,setAnswers]=useState([]);
@@ -25,7 +26,7 @@ export default function Questions({role,userId}) {
   useEffect(()=>{
     let alive=true;
     const load=async()=>{
-      try {const [items,faculty]=await Promise.all([api('/questions'),role==='student'?api('/questions/teachers'):Promise.resolve([])]);
+      try {const [items,faculty]=await Promise.all([api('/questions'),studentRole(role)?api('/questions/teachers'):Promise.resolve([])]);
         if(alive){setList(items);setTeachers(faculty);setError('');}}
       catch(e){if(alive)setError(e.message);}
       finally{if(alive)setLoading(false);}
@@ -44,27 +45,27 @@ export default function Questions({role,userId}) {
     const result=await json('/questions','POST',payload);setCreating(false);setNotice('تم إرسال السؤال للأساتذة المعنيين. السؤال لا يظهر للطلاب قبل نشر إجابة عامة.');await loadList();await openQuestion({id:result.id});
   };
   const shown=list.filter(q=>{
-    const scope=role==='student'?(filter==='mine'?q.isMine:q.published):
+    const scope=studentRole(role)?(filter==='mine'?q.isMine:q.published):
       role==='teacher'?(filter==='direct'?q.audience==='teacher'&&q.teacherId===userId:filter==='general'?q.audience==='all':q.published):
       (filter==='all'?true:filter==='general'?q.audience==='all':filter==='direct'?q.audience==='teacher':q.published);
     const word=search.trim().toLocaleLowerCase('ar');
     return scope&&(!word||`${q.title} ${q.body} ${q.topic} ${q.teacherName||''}`.toLocaleLowerCase('ar').includes(word));
   });
-  const tabs=role==='student'?[['mine','أسئلتي'],['published','الأسئلة العامة']]:role==='teacher'?[['direct','موجّهة إليّ'],['general','أسئلة عامة'],['published','المكتبة المنشورة']]:[['all','جميع الأسئلة'],['general','الموجّهة للجميع'],['direct','الموجّهة للأساتذة'],['published','المنشورة']];
+  const tabs=studentRole(role)?[['mine','أسئلتي'],['published','الأسئلة العامة']]:role==='teacher'?[['direct','موجّهة إليّ'],['general','أسئلة عامة'],['published','المكتبة المنشورة']]:[['all','جميع الأسئلة'],['general','الموجّهة للجميع'],['direct','الموجّهة للأساتذة'],['published','المنشورة']];
   return <section className="qa-shell" dir="rtl">
     <div className="qa-head">
-      <div><span className="qa-eyebrow">المدرسة / التواصل العلمي</span><h3>الأسئلة والأجوبة</h3><p>{role==='student'?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، كتابةً أو بصورة أو بصمة صوتية.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
-      {role==='student'&&<button type="button" className="primary-button qa-create" onClick={()=>{setSelected(null);setCreating(true);setNotice('');setError('');}}><Plus size={18}/> سؤال جديد</button>}
+      <div><span className="qa-eyebrow">المدرسة / التواصل العلمي</span><h3>الأسئلة والأجوبة</h3><p>{studentRole(role)?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، كتابةً أو بصورة أو بصمة صوتية.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
+      {studentRole(role)&&<button type="button" className="primary-button qa-create" onClick={()=>{setSelected(null);setCreating(true);setNotice('');setError('');}}><Plus size={18}/> سؤال جديد</button>}
     </div>
     {notice&&<div role="status" className="qa-banner qa-success"><Check size={19}/>{notice}<button type="button" onClick={()=>setNotice('')} aria-label="إخفاء التنبيه"><X size={17}/></button></div>}
     {error&&<div role="alert" className="qa-banner qa-danger">{error}<button type="button" onClick={()=>setError('')} aria-label="إغلاق التنبيه"><X size={17}/></button></div>}
-    {creating&&role==='student'?<NewQuestion teachers={teachers} onCancel={()=>setCreating(false)} onSubmit={submitted}/>:
+    {creating&&studentRole(role)?<NewQuestion teachers={teachers} onCancel={()=>setCreating(false)} onSubmit={submitted}/>:
     selected?<QuestionDetail key={selected.id} question={selected} answers={answers} role={role} userId={userId} onBack={()=>{setSelected(null);setNotice('');loadList().catch(()=>{});}} onReply={async body=>{const result=await api(`/questions/${selected.id}/answers`,{method:'POST',body});await reloadAnswers();setNotice(result.visibility==='public'?'نُشرت الإجابة للجميع وأصبح السؤال متاحاً في المكتبة العامة.':'أُرسلت الإجابة الخاصة للطالب فقط، مع إمكانية مراجعتها للإدارة.');}} onRefresh={reloadAnswers}/>:
     <>
       <div className="qa-overview">
-        <div><FileQuestion size={22}/><strong>{list.filter(q=>q.isMine).length|| (role==='student'?0:list.length)}</strong><small>{role==='student'?'أسئلتي':'الأسئلة المتاحة'}</small></div>
+        <div><FileQuestion size={22}/><strong>{list.filter(q=>q.isMine).length|| (studentRole(role)?0:list.length)}</strong><small>{studentRole(role)?'أسئلتي':'الأسئلة المتاحة'}</small></div>
         <div><Globe2 size={22}/><strong>{list.filter(q=>q.published).length}</strong><small>أجوبة منشورة</small></div>
-        <div><Clock3 size={22}/><strong>{list.filter(q=>!q.published).length}</strong><small>{role==='student'?'لم تُنشر للعامة':'غير منشورة للعامة'}</small></div>
+        <div><Clock3 size={22}/><strong>{list.filter(q=>!q.published).length}</strong><small>{studentRole(role)?'لم تُنشر للعامة':'غير منشورة للعامة'}</small></div>
       </div>
       <div className="qa-library">
         <div className="qa-library-top"><h4>صندوق الأسئلة</h4><button type="button" className="qa-refresh" onClick={()=>loadList().catch(e=>setError(e.message))}><RefreshCw size={17}/> تحديث</button></div>
@@ -112,7 +113,7 @@ function QuestionDetail({question,answers,role,userId,onBack,onReply,onRefresh})
       {a.audioUrl&&<div className="qa-reply-audio"><Volume2 size={17}/><audio controls preload="none" src={a.audioUrl}>متصفحك لا يدعم الاستماع إلى البصمة.</audio></div>}
     </article>)}</div>:<div className="qa-empty"><Clock3 size={26}/><p>ماكو إجابات متاحة بعد.</p></div>}
     {question.canAnswer&&<AnswerComposer key={question.id} onSubmit={onReply} question={question}/>}
-    {role==='student'&&<div className="qa-privacy-note"><LockKeyhole size={18}/><p>الإجابة الخاصة يشوفها صاحب السؤال والأستاذ الذي كتبها والإدارة فقط. أما الإجابات العامة فتظهر لجميع الطلاب.</p></div>}
+    {studentRole(role)&&<div className="qa-privacy-note"><LockKeyhole size={18}/><p>الإجابة الخاصة يشوفها صاحب السؤال والأستاذ الذي كتبها والإدارة فقط. أما الإجابات العامة فتظهر لجميع الطلاب.</p></div>}
   </div>;
 }
 
