@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {addDays} from '../hijri-calendar.js';
 const srcUrl=new URL('../attendance.js',import.meta.url), policyUrl=new URL('../attendance-policy.js',import.meta.url).href,calendarUrl=new URL('../hijri-calendar.js',import.meta.url).href;
 const original=await readFile(srcUrl,'utf8');
-const instrumented=original.replace("import express from 'express';",`const express={Router:()=>({routes:{},get(path,fn){this.routes['GET '+path]=fn;},post(path,fn){this.routes['POST '+path]=fn;},put(path,fn){this.routes['PUT '+path]=fn;},patch(path,fn){this.routes['PATCH '+path]=fn;}})};`).replace("from './attendance-policy.js'",`from '${policyUrl}'`).replace("from './hijri-calendar.js'",`from '${calendarUrl}'`);
+const instrumented=original.replace("import express from 'express';",`const express={Router:()=>({routes:{},get(path,fn){this.routes['GET '+path]=fn;},post(path,fn){this.routes['POST '+path]=fn;},put(path,fn){this.routes['PUT '+path]=fn;},patch(path,fn){this.routes['PATCH '+path]=fn;},delete(path,fn){this.routes['DELETE '+path]=fn;}})};`).replace("from './attendance-policy.js'",`from '${policyUrl}'`).replace("from './hijri-calendar.js'",`from '${calendarUrl}'`);
 const {createAttendanceRouter}=await import(`data:text/javascript;base64,${Buffer.from(instrumented).toString('base64')}`);
 const gid='3f9eb26b-2cf8-4ee8-b9d8-08245bf9d2b7',uid='6ec3f98e-1029-4b7b-9c88-87b8b64ea444',other='6ec3f98e-1029-4b7b-9c88-87b8b64ea445',lid='9e5f937e-afd5-4828-ac65-507ce1a31cea';
 async function call(router,method,path,actor,body={},params={},query={}){
@@ -105,4 +105,31 @@ test('admin month correction persists a single school-wide chronological calenda
  assert.equal(months[3].endDate,addDays(original.startDate,days-1));
  for(let i=1;i<months.length;i++)assert.equal(months[i].startDate,addDays(months[i-1].endDate,1));
  assert.ok(statements.includes('COMMIT'));
+});
+
+test('only administrators may browse or delete attendance records',async()=>{
+ const router=createAttendanceRouter({query:async()=>{throw Error('unauthorized DB call');},pool:{connect:async()=>{throw Error('unauthorized pool call');}},id:()=>lid});
+ for(const actor of [{id:uid,role:'student'},{id:uid,role:'representative',groupId:gid},{id:uid,role:'teacher'}]){
+  await assert.rejects(()=>call(router,'GET','/manage-lessons',actor),{status:403});
+  await assert.rejects(()=>call(router,'DELETE','/lessons/:lessonId',actor,{reason:'تجربة وهمية',confirmation:'DELETE_ATTENDANCE_LESSON'},{lessonId:lid}),{status:403});
+ }
+});
+test('delete requires reason and explicit confirmation, then audits and removes one lesson transactionally',async()=>{
+ const sql=[];
+ const pool={connect:async()=>({query:async(statement,args=[])=>{
+  sql.push({statement,args});
+  if(statement.startsWith('SELECT id FROM attendance_lessons'))return {rows:[{id:lid}]};
+  if(statement.includes('FROM attendance_lessons l LEFT JOIN'))return {rows:[{id:lid,group_id:gid,group_name:'الشعبة الأولى',lesson_date:'2026-11-13',subject:'النحو',period:1,finalized:true,student_count:12,absences:2,delays:1}]};
+  return {rows:[],rowCount:1};
+ },release(){}})};
+ const router=createAttendanceRouter({query:async()=>({rows:[]}),pool,id:()=>lid});
+ const actor={id:uid,role:'admin'},params={lessonId:lid};
+ await assert.rejects(()=>call(router,'DELETE','/lessons/:lessonId',actor,{reason:'تجربة وهمية'},params),{status:400});
+ await assert.rejects(()=>call(router,'DELETE','/lessons/:lessonId',actor,{reason:'x',confirmation:'DELETE_ATTENDANCE_LESSON'},params),{status:400});
+ assert.equal(sql.length,0);
+ const result=await call(router,'DELETE','/lessons/:lessonId',actor,{reason:'تجربة وهمية',confirmation:'DELETE_ATTENDANCE_LESSON'},params);
+ assert.equal(result.body.deletedId,lid);
+ assert.ok(sql.some(x=>x.statement.includes('INSERT INTO attendance_deletions')&&x.args.includes('تجربة وهمية')));
+ assert.equal(sql.filter(x=>x.statement==='DELETE FROM attendance_lessons WHERE id=$1').length,1);
+ assert.ok(sql.some(x=>x.statement==='COMMIT'));
 });

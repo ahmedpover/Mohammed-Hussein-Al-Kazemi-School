@@ -5,7 +5,7 @@ const attendanceUrl=new URL('../attendance.js',import.meta.url);
 const policyUrl=new URL('../attendance-policy.js',import.meta.url).href;
 const hijriUrl=new URL('../hijri-calendar.js',import.meta.url).href;
 let source=await readFile(attendanceUrl,'utf8');
-source=source.replace("import express from 'express';",`const express={Router:()=>({routes:{},get(path,fn){this.routes['GET '+path]=fn;},post(path,fn){this.routes['POST '+path]=fn;},put(path,fn){this.routes['PUT '+path]=fn;},patch(path,fn){this.routes['PATCH '+path]=fn;}})};`)
+source=source.replace("import express from 'express';",`const express={Router:()=>({routes:{},get(path,fn){this.routes['GET '+path]=fn;},post(path,fn){this.routes['POST '+path]=fn;},put(path,fn){this.routes['PUT '+path]=fn;},patch(path,fn){this.routes['PATCH '+path]=fn;},delete(path,fn){this.routes['DELETE '+path]=fn;}})};`)
  .replace("from './attendance-policy.js'",`from '${policyUrl}'`)
  .replace("from './hijri-calendar.js'",`from '${hijriUrl}'`);
 const {createAttendanceRouter}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);

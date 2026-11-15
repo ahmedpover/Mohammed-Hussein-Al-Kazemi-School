@@ -51,6 +51,23 @@ export async function initAttendanceTables(query){
   );
   ALTER TABLE attendance_hijri_months ADD COLUMN IF NOT EXISTS confirmed boolean NOT NULL DEFAULT false;
   CREATE INDEX IF NOT EXISTS attendance_entries_student_idx ON attendance_entries(student_id);
+  CREATE TABLE IF NOT EXISTS attendance_deletions(
+    id uuid PRIMARY KEY,
+    lesson_id uuid NOT NULL,
+    group_id uuid,
+    group_name text NOT NULL,
+    lesson_date date NOT NULL,
+    subject text NOT NULL,
+    period smallint NOT NULL,
+    finalized boolean NOT NULL,
+    student_count integer NOT NULL,
+    absences integer NOT NULL,
+    delays integer NOT NULL,
+    reason text NOT NULL,
+    deleted_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    deleted_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS attendance_deletions_date_idx ON attendance_deletions(deleted_at DESC);
   CREATE TABLE IF NOT EXISTS attendance_audit(
     id uuid PRIMARY KEY,
     lesson_id uuid NOT NULL REFERENCES attendance_lessons(id) ON DELETE CASCADE,
@@ -143,6 +160,48 @@ export function createAttendanceRouter({query,pool,id}){
    if(!validUUID(groupId) || !validDate(date))throw fail(400,'اختر شعبة وتاريخاً صحيحين.');
    const {rows}=await query(`SELECT ${lessonFields()},COUNT(e.student_id)::int AS "studentCount",COUNT(*) FILTER(WHERE e.status='absent' AND NOT e.excused)::int AS absences,COUNT(*) FILTER(WHERE e.status='late')::int AS delays FROM attendance_lessons l LEFT JOIN attendance_entries e ON e.lesson_id=l.id WHERE l.group_id=$1 AND l.lesson_date=$2::date GROUP BY l.id ORDER BY l.period,l.subject`,[groupId,date]);
    res.json(rows);
+ }));
+ // Administration-only listing: a day or group may be selected independently.
+ router.get('/manage-lessons',wrap(async(req,res)=>{
+   admin(req);
+   const date=req.query.date||null,groupId=req.query.groupId||null;
+   if(date&&!validDate(date))throw fail(400,'التاريخ غير صحيح.');
+   if(groupId&&!validUUID(groupId))throw fail(400,'الشعبة غير صحيحة.');
+   const {rows}=await query(`SELECT ${lessonFields()},COUNT(e.student_id)::int AS "studentCount",
+     COUNT(*) FILTER(WHERE e.status='absent' AND NOT e.excused)::int AS absences,
+     COUNT(*) FILTER(WHERE e.status='late')::int AS delays,
+     COUNT(*) FILTER(WHERE e.status='present')::int AS presents
+     FROM attendance_lessons l LEFT JOIN attendance_entries e ON e.lesson_id=l.id
+     WHERE ($1::date IS NULL OR l.lesson_date=$1::date) AND ($2::uuid IS NULL OR l.group_id=$2::uuid)
+     GROUP BY l.id ORDER BY l.lesson_date DESC,l.group_name,l.period LIMIT 150`,[date,groupId]);
+   res.json(rows);
+ }));
+ router.delete('/lessons/:lessonId',wrap(async(req,res)=>{
+   admin(req);
+   if(!validUUID(req.params.lessonId))throw fail(400,'معرّف سجل الحضور غير صحيح.');
+   const reason=String(req.body?.reason||'').trim();
+   if(reason.length<5||reason.length>300)throw fail(400,'اكتب سبب الحذف (5–300 حرف)، مثل: تجربة بدون درس فعلي.');
+   if(req.body?.confirmation!=='DELETE_ATTENDANCE_LESSON')throw fail(400,'يجب تأكيد حذف السجل صراحةً.');
+   const client=await pool.connect();
+   try{
+     await client.query('BEGIN');
+     const locked=await client.query('SELECT id FROM attendance_lessons WHERE id=$1 FOR UPDATE',[req.params.lessonId]);
+     if(!locked.rows.length)throw fail(404,'سجل الحضور غير موجود أو محذوف مسبقاً.');
+     const {rows}=await client.query(`SELECT l.id,l.group_id,l.group_name,l.lesson_date::text AS lesson_date,l.subject,l.period,l.finalized,
+       COUNT(e.student_id)::int AS student_count,
+       COUNT(*) FILTER(WHERE e.status='absent' AND NOT e.excused)::int AS absences,
+       COUNT(*) FILTER(WHERE e.status='late')::int AS delays
+       FROM attendance_lessons l LEFT JOIN attendance_entries e ON e.lesson_id=l.id
+       WHERE l.id=$1 GROUP BY l.id`,[req.params.lessonId]);
+     if(!rows.length)throw fail(404,'سجل الحضور غير موجود أو محذوف مسبقاً.');
+     const item=rows[0];
+     await client.query(`INSERT INTO attendance_deletions(id,lesson_id,group_id,group_name,lesson_date,subject,period,finalized,student_count,absences,delays,reason,deleted_by)
+       VALUES($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11,$12,$13)`,
+       [id(),item.id,item.group_id,item.group_name,item.lesson_date,item.subject,item.period,item.finalized,item.student_count,item.absences,item.delays,reason,req.actor.id]);
+     await client.query('DELETE FROM attendance_lessons WHERE id=$1',[item.id]);
+     await client.query('COMMIT');
+     res.json({ok:true,deletedId:item.id});
+   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
  }));
  router.get('/lessons/:lessonId',wrap(async(req,res)=>{
    attendanceRecorder(req);

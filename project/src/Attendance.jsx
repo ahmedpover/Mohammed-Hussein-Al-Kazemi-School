@@ -1,5 +1,5 @@
 import React, {useEffect,useMemo,useState} from 'react';
-import {ClipboardCheck, CalendarDays, FileSpreadsheet, UsersRound, BookOpenCheck, Save, CheckCheck, Plus, RotateCcw, PencilLine, Search, AlertCircle, RefreshCw} from 'lucide-react';
+import {ClipboardCheck, CalendarDays, FileSpreadsheet, UsersRound, BookOpenCheck, Save, CheckCheck, Plus, RotateCcw, PencilLine, Search, AlertCircle, RefreshCw, Trash2} from 'lucide-react';
 import {api,json} from './api.js';
 import AttendanceHistory from './AttendanceHistory.jsx';
 import './attendance.css';
@@ -24,6 +24,7 @@ function exportExcel(report){
 
 export default function Attendance({subjects=[],initialLessonId=null,representative=false}){
  const [tab,setTab]=useState('register'),[groups,setGroups]=useState([]),[groupId,setGroupId]=useState(''),[lessonDate,setLessonDate]=useState(today()),[subject,setSubject]=useState(''),[roster,setRoster]=useState([]),[statuses,setStatuses]=useState({}),[existingId,setExistingId]=useState(null),[finalized,setFinalized]=useState(false),[lessons,setLessons]=useState([]),[month,setMonth]=useState(monthToday()),[reportCalendar,setReportCalendar]=useState('hijri'),[reportHijri,setReportHijri]=useState(''),[filterGroup,setFilterGroup]=useState(''),[report,setReport]=useState(null),[students,setStudents]=useState([]),[search,setSearch]=useState(''),[selectedStudent,setSelectedStudent]=useState(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [managedRecords,setManagedRecords]=useState([]),[manageGroup,setManageGroup]=useState(''),[manageDate,setManageDate]=useState(today()),[manageBusy,setManageBusy]=useState(false);
  const subjectOptions=useMemo(()=>[...new Set(subjects.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ar')),[subjects]);
  const [groupsReady,setGroupsReady]=useState(false);
  const [hijriMonths,setHijriMonths]=useState([]),[hYear,setHYear]=useState(String(initialHijri.year)),[dateMonth,setDateMonth]=useState(initialHijri.month),[dateDay,setDateDay]=useState(initialHijri.day),[editMonths,setEditMonths]=useState(false),[editingMonth,setEditingMonth]=useState(null),[editingDays,setEditingDays]=useState(30),[editingStart,setEditingStart]=useState(''),[hSource,setHSource]=useState('');
@@ -79,6 +80,27 @@ export default function Attendance({subjects=[],initialLessonId=null,representat
      setExistingId(result.id);setFinalized(x=>x||finalize);await refreshDay();setNotice(finalize?'تم اعتماد الغياب، وظهرت نتائجه في حسابات الطلاب والتقارير.':'تم حفظ المسودة؛ لم تدخل في التقارير بعد.');
    }catch(e){setError(e.message);}finally{setBusy(false);}
  }
+ async function loadManagedRecords(){
+   setManageBusy(true);setError('');
+   try{const qs=new URLSearchParams();if(manageGroup)qs.set('groupId',manageGroup);if(manageDate)qs.set('date',manageDate);
+     setManagedRecords(await api(`/attendance/manage-lessons?${qs}`));
+   }catch(e){setError(e.message);}finally{setManageBusy(false);}
+ }
+ async function deleteManagedRecord(record){
+   const label=`${record.subject} — ${record.groupName} — ${formatDay(record.lessonDate)}`;
+   if(!window.confirm(`هل تريد حذف سجل «${label}» نهائياً؟\nسيُحذف حضور وغياب وتأخير ${record.studentCount} طالب من هذا السجل فقط. لا يمكن التراجع عن الحذف.`))return;
+   const reason=window.prompt('اكتب سبب الحذف للتوثيق (مثال: بيانات تجريبية، لم يُعقد الدرس):','بيانات تجريبية، لم يُعقد الدرس');
+   if(reason===null)return;
+   if(reason.trim().length<5){setError('لازم تكتب سبب الحذف بخمسة أحرف على الأقل.');return;}
+   if(!window.confirm(`تأكيد أخير: حذف سجل ${label}؟`))return;
+   setManageBusy(true);setError('');setNotice('');
+   try{await json(`/attendance/lessons/${record.id}`,'DELETE',{confirmation:'DELETE_ATTENDANCE_LESSON',reason:reason.trim()});
+     setManagedRecords(items=>items.filter(item=>item.id!==record.id));
+     if(existingId===record.id)await startNew();
+     if(groupId===record.groupId&&lessonDate===record.lessonDate)await refreshDay();
+     setReport(null);setNotice('تم حذف السجل المحدد وتحديث البيانات. افتح التقرير لتحديثه.');
+   }catch(e){setError(e.message);}finally{setManageBusy(false);}
+ }
  async function loadReport(){setError('');setLoading(true);try{setReport(await api(`/attendance/report?${reportCalendar==='hijri'&&reportHijri?`hijriYear=${reportHijri.split('-')[0]}&hijriMonth=${reportHijri.split('-')[1]}`:`month=${month}`}${filterGroup?`&groupId=${filterGroup}`:''}`));}catch(e){setError(e.message);}finally{setLoading(false);}}
  useEffect(()=>{if(!reportHijri&&hijriMonths.length)setReportHijri(`${hYear}-${hijriMonths.find(m=>lessonDate>=m.startDate&&lessonDate<=m.endDate)?.month||1}`);},[hijriMonths,reportHijri,hYear]);
  useEffect(()=>{if(tab==='report'&&(reportCalendar==='gregorian'||reportHijri))loadReport();},[tab,month,filterGroup,reportCalendar,reportHijri]);
@@ -86,7 +108,7 @@ export default function Attendance({subjects=[],initialLessonId=null,representat
  const filteredStudents=students.filter(s=>(s.name+' '+s.email).toLowerCase().includes(search.trim().toLowerCase()));
  return <div className="attendance-screen">
     <div className="attendance-topline"><div><span className="overline">تنظيم المدرسة</span><h3>الحضور والغياب</h3><p>كل سجل مرتبط بتاريخ وشعبة ومادة. {representative?'التسجيل لشعبتك فقط.':'التسجيل متاح للإدارة وممثلي الشعب.'}</p></div><ClipboardCheck size={31}/></div>
-    <div className="attendance-tabs" role="tablist" aria-label="أقسام الحضور والغياب"><button role="tab" aria-selected={tab==='register'} className={tab==='register'?'active':''} onClick={()=>{setTab('register');setError('');}}><BookOpenCheck size={18}/> تسجيل الحضور</button>{!representative&&<button role="tab" aria-selected={tab==='report'} className={tab==='report'?'active':''} onClick={()=>{setTab('report');setError('');}}><FileSpreadsheet size={18}/> التقارير الشهرية</button>}{!representative&&<button role="tab" aria-selected={tab==='hijri'} className={tab==='hijri'?'active':''} onClick={()=>{setTab('hijri');setError('');}}><CalendarDays size={18}/> التقويم الهجري</button>}{!representative&&<button role="tab" aria-selected={tab==='students'} className={tab==='students'?'active':''} onClick={()=>{setTab('students');setError('');}}><UsersRound size={18}/> سجل الطلاب</button>}</div>
+    <div className="attendance-tabs" role="tablist" aria-label="أقسام الحضور والغياب"><button role="tab" aria-selected={tab==='register'} className={tab==='register'?'active':''} onClick={()=>{setTab('register');setError('');}}><BookOpenCheck size={18}/> تسجيل الحضور</button>{!representative&&<button role="tab" aria-selected={tab==='manage'} className={tab==='manage'?'active':''} onClick={()=>{setTab('manage');setError('');setNotice('');}}><Trash2 size={18}/> إدارة سجلات الحضور</button>}{!representative&&<button role="tab" aria-selected={tab==='report'} className={tab==='report'?'active':''} onClick={()=>{setTab('report');setError('');}}><FileSpreadsheet size={18}/> التقارير الشهرية</button>}{!representative&&<button role="tab" aria-selected={tab==='hijri'} className={tab==='hijri'?'active':''} onClick={()=>{setTab('hijri');setError('');}}><CalendarDays size={18}/> التقويم الهجري</button>}{!representative&&<button role="tab" aria-selected={tab==='students'} className={tab==='students'?'active':''} onClick={()=>{setTab('students');setError('');}}><UsersRound size={18}/> سجل الطلاب</button>}</div>
     {error&&<div className="cloud-error" role="alert">{error}</div>}{notice&&<p className="attendance-notice" role="status">{notice}</p>}
     {tab==='register'&&<section className="section-block attendance-panel">
       <div className="section-head"><div><h3>{existingId?'تعديل سجل مادة':'تسجيل مادة جديدة'}</h3><p>غير المحدد يُحتسب حاضراً تلقائياً عند الحفظ.</p></div>{existingId&&<button className="attendance-small-button" type="button" onClick={startNew}><Plus size={17}/> مادة جديدة</button>}</div>
@@ -98,6 +120,20 @@ export default function Attendance({subjects=[],initialLessonId=null,representat
       <div className="attendance-roster-head"><div><h4>طلاب الشعبة</h4><p>{roster.length} طالب · اختر غائب أو متأخر، أو اترك الاثنين بدون تحديد للحاضر.</p></div><span>{loading?'جارٍ التحديث…':''}</span></div>
       {roster.length?<><div className="attendance-table"><div className="attendance-table-header"><span>اسم الطالب</span><span>متأخر</span><span>غائب</span></div>{roster.map((person,i)=>{const status=statusOf(person.id);return <div className="attendance-person" key={person.id}><div className="attendance-person-name"><small>{i+1}</small><div><strong>{person.name}</strong><span className={`attendance-label ${status}`}>{status==='late'?'متأخر':status==='absent'?'غائب':'حاضر'}</span></div></div><button type="button" className={`attendance-radio late ${status==='late'?'active':''}`} aria-pressed={status==='late'} aria-label={`${person.name}: متأخر`} onClick={()=>toggle(person.id,'late')}><span/></button><button type="button" className={`attendance-radio absent ${status==='absent'?'active':''}`} aria-pressed={status==='absent'} aria-label={`${person.name}: غائب`} onClick={()=>toggle(person.id,'absent')}><span/></button></div>;})}</div>
       <div className="attendance-metrics"><div className="attendance-metric good"><strong>{counts.present}</strong><span>حاضر</span></div><div className="attendance-metric warning"><strong>{counts.late}</strong><span>متأخر</span></div><div className="attendance-metric danger"><strong>{counts.absent}</strong><span>غائب</span></div></div><div className="attendance-actions">{!finalized&&<button type="button" className="secondary-button" onClick={()=>submit(false)} disabled={busy||loading||(representative&&finalized)}><Save size={17}/> حفظ مسودة</button>}<button type="button" className="primary-button" onClick={()=>submit(true)} disabled={busy||loading||(representative&&finalized)}><CheckCheck size={17}/> {finalized?'حفظ التعديلات':'اعتماد الحضور والغياب'}</button></div></>:<p className="quiet-empty">لا يوجد طلاب في هذه الشعبة. أضف الطلاب إليها من قسم «الطلاب».</p>}</>}
+    </section>}
+    {!representative&&tab==='manage'&&<section className="section-block attendance-panel">
+      <div className="section-head"><div><h3>إدارة سجلات الحضور</h3><p>احذف فقط سجلات التجارب التي لم تُعقد فيها دروس. الحذف نهائي ويزيل نتائج السجل من إحصائيات الطلاب والتقارير.</p></div></div>
+      <div className="attendance-report-tools">
+        <label>الشعبة<select value={manageGroup} onChange={e=>setManageGroup(e.target.value)}><option value="">جميع الشعب</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+        <label>التاريخ الميلادي (اختياري)<input type="date" value={manageDate} onChange={e=>setManageDate(e.target.value)}/></label>
+        <button type="button" className="secondary-button" onClick={()=>setManageDate('')}>عرض كل التواريخ</button>
+        <button type="button" className="primary-button" disabled={manageBusy} onClick={loadManagedRecords}><Search size={17}/> بحث عن السجلات</button>
+      </div>
+      <p className="scope-note">يظهر آخر 150 سجلاً مطابقاً. تُعرض المسودات والسجلات المعتمدة. كل حذف يتطلب تأكيداً وسبباً محفوظاً في سجل التدقيق.</p>
+      <div className="attendance-report-scroll"><table><thead><tr><th>التاريخ</th><th>الشعبة</th><th>المادة</th><th>الحالة</th><th>الطلاب</th><th>الغياب</th><th>التأخير</th><th>الإجراء</th></tr></thead><tbody>
+        {managedRecords.map(item=><tr key={item.id}><td>{formatDay(item.lessonDate)}</td><td>{item.groupName}</td><td>{item.subject}</td><td>{item.finalized?'معتمد':'مسودة'}</td><td>{item.studentCount}</td><td>{item.absences}</td><td>{item.delays}</td><td><button type="button" className="attendance-small-button" disabled={manageBusy} onClick={()=>deleteManagedRecord(item)}><Trash2 size={15}/> حذف السجل</button></td></tr>)}
+      </tbody></table></div>
+      {!managedRecords.length&&<p className="scope-note">اضغط «بحث عن السجلات» لعرض النتائج، أو غيّر فلاتر البحث.</p>}
     </section>}
     {!representative&&tab==='hijri'&&<section className="section-block attendance-panel">
       <div className="section-head attendance-hijri-head"><div><h3>الأشهر الهجرية للمدرسة</h3><p>تقويم واحد ينطبق على جميع الشعب والتقارير وسجلات الطلاب.</p></div><button type="button" className="secondary-button" onClick={()=>{setEditMonths(v=>!v);setEditingMonth(null);}}><PencilLine size={17}/>{editMonths?'إنهاء التعديل':'تعديل الأشهر'}</button></div>
