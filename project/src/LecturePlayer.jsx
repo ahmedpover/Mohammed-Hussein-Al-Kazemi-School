@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, X, Headphones } from 'lucide-react';
 import './lecture-player.css';
+import { useLectureStudy } from './LectureStudy.jsx';
 
 const STORE = 'kazimi-audio-progress-v1';
 function readProgress() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
@@ -9,6 +10,21 @@ function formatTime(seconds) { const n = Math.max(0, Math.floor(Number(seconds) 
 // The audio element stays mounted in CloudApp, outside the changing page content.
 export default function LecturePlayer({ lecture, onClose }) {
   const audio = useRef(null);
+  const { study } = useLectureStudy(lecture.id);
+  const chapters = study?.content?.chapters || lecture.chapters || [];
+  const [showChapters, setShowChapters] = useState(false);
+  const goTo = value => {
+    const element = audio.current;
+    if (element) element.currentTime = Math.min(value, Number.isFinite(element.duration) ? element.duration : value);
+  };
+  useEffect(() => {
+    const element = audio.current;
+    if (!element || !lecture.jump) return;
+    const jump = () => goTo(lecture.jump.seconds);
+    if (element.readyState >= 1) jump();
+    else element.addEventListener('loadedmetadata', jump, { once: true });
+    return () => element.removeEventListener('loadedmetadata', jump);
+  }, [lecture.jump]);
   const lastSaved = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
@@ -24,7 +40,7 @@ export default function LecturePlayer({ lecture, onClose }) {
     setError(''); setPlaying(false); setDuration(0); setPosition(0); lastSaved.current = 0;
     element.load();
     element.playbackRate = speed;
-    const resume = () => { const old = Number(readProgress()[lecture.id] || 0); if (old > 0 && old < element.duration - 3) element.currentTime = old; };
+    const resume = () => { const old = Number(readProgress()[lecture.id] || 0); if (!lecture.jump && old > 0 && old < element.duration - 3) element.currentTime = old; };
     element.addEventListener('loadedmetadata', resume);
     // Playback must be initiated by the student's tap, not automatic navigation.
     return () => { element.removeEventListener('loadedmetadata', resume); }; 
@@ -43,6 +59,10 @@ export default function LecturePlayer({ lecture, onClose }) {
     <div className="lecture-player-heading"><Headphones size={19} /><div className="lecture-player-label"><strong title={lecture.title}>{lecture.title}</strong><small>{lecture.teacherName || lecture.channelName || 'محاضرة صوتية'}</small></div><button className="lecture-player-close" onClick={() => { save(); audio.current?.pause(); onClose(); }} aria-label="إغلاق المشغل"><X size={19}/></button></div>
     <div className="lecture-player-progress"><span>{formatTime(position)}</span><input aria-label="موضع التسجيل" type="range" min="0" max={duration || 1} step="1" value={Math.min(position, duration || 1)} onChange={e => { if (audio.current) audio.current.currentTime = Number(e.target.value); }} /><span>{formatTime(duration)}</span></div>
     <div className="lecture-player-controls"><button onClick={() => seek(-5)} aria-label="رجوع خمس ثوان"><SkipBack size={19}/><span>5ث</span></button><button className="lecture-player-play" onClick={toggle} aria-label={playing ? 'إيقاف مؤقت' : 'تشغيل'}>{playing ? <Pause size={23}/> : <Play size={23}/>}</button><button onClick={() => seek(5)} aria-label="تقديم خمس ثوان"><SkipForward size={19}/><span>5ث</span></button><label className="lecture-player-speed">السرعة <select value={speed} onChange={e => { const value = Number(e.target.value); setSpeed(value); if (audio.current) audio.current.playbackRate = value; }} aria-label="سرعة الاستماع">{[0.75,1,1.25,1.5,1.75,2].map(v => <option key={v} value={v}>{v}×</option>)}</select></label></div>
+    {!!chapters.length && <button type="button" className="outline-button" aria-expanded={showChapters} onClick={() => setShowChapters(!showChapters)}>الفهرس</button>}
+    {showChapters && <div className="study-chapters">{chapters.map(chapter => <button type="button" className="outline-button" key={chapter.seconds} onClick={() => goTo(chapter.seconds)}>
+      <bdi>{formatTime(chapter.seconds)}</bdi> · {chapter.title}
+    </button>)}</div>}
     {error && <small className="lecture-player-error" role="alert">{error}</small>}
   </aside>;
 }
