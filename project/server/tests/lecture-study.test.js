@@ -1,21 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateStudy, validateStudy } from '../lecture-study.js';
+import { generateStudy, validateGeneratedStudy, validateStudy } from '../lecture-study.js';
 
 const draft = {
-  objectives: ['تعريف الاستقراء'],
+  objectives: ['تعريف العكس المستوي'],
   chapters: [{ title: 'التعريف', seconds: 6 }],
   questions: [{
-    question: 'ما الموضوع؟', options: ['القياس', 'الاستقراء'], correct: 1,
-    explanation: 'يشرح التسجيل الاستقراء.', seconds: 6,
+    kind: 'wording',
+    question: 'أي عبارة تطابق التعريف؟',
+    options: ['تبديل طرفي القضية مع بقاء الكم والصدق', 'تبديل طرفي القضية مع بقاء الكيف والصدق',
+      'تبديل طرفي القضية مع بقاء الكيف والكذب', 'تبديل طرفي القضية مع زوال الكيف والصدق'],
+    correct: 1,
+    explanation: 'القيد هو بقاء الكيف والصدق.', seconds: 6,
   }],
 };
 
 test('study validation sorts chapter times and rejects impossible answer indexes', () => {
   const result = validateStudy({ ...draft, chapters: [...draft.chapters, { title: 'المقدمة', seconds: 0 }] });
   assert.deepEqual(result.chapters.map(item => item.seconds), [0, 6]);
-  assert.throws(() => validateStudy({ ...draft, questions: [{ ...draft.questions[0], correct: 2 }] }));
+  assert.throws(() => validateStudy({ ...draft, questions: [{ ...draft.questions[0], correct: 4 }] }));
   assert.throws(() => validateStudy({ ...draft, chapters: [{ title: 'خطأ', seconds: -1 }] }));
+});
+
+test('generated objectives are short and definition distractors stay close to the correct wording', () => {
+  assert.deepEqual(validateGeneratedStudy(draft), validateStudy(draft));
+  assert.throws(() => validateGeneratedStudy({
+    ...draft, objectives: ['فهم معنى التعريف وأوجه استعماله وكيفية تطبيقه على القضايا'],
+  }), /short heading/);
+  assert.throws(() => validateGeneratedStudy({
+    ...draft, questions: [{ ...draft.questions[0], options: ['موضوع بعيد', ...draft.questions[0].options.slice(1)] }],
+  }), /one or two words/);
 });
 
 test('Gemini reviews the draft against the same audio before returning content', async t => {
@@ -45,7 +59,7 @@ test('Gemini reviews the draft against the same audio before returning content',
     const value = generationRequests.length === 1 ? { draft, transcript: [{ seconds: 6, text: 'مقطع الدرس' }] } : published;
     return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
   });
-  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), published);
+  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), validateStudy(published));
   assert.equal(generationRequests.length, 2);
   assert.equal(generationRequests[1][0].fileData.fileUri, file.uri);
   assert.match(generationRequests[1][1].text, /مقطع الدرس/);
@@ -80,7 +94,7 @@ test('missing model and invalid reviewed output fall through without uploading t
       : attempts.length === 3 ? { objectives: [], chapters: [], questions: [] } : draft;
     return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
   });
-  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), draft);
+  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), validateStudy(draft));
   assert.deepEqual(attempts, ['gemini-missing', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-missing', 'gemini-3.1-flash-lite']);
   assert.equal(uploads, 1);
 });

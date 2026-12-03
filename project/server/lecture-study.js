@@ -88,13 +88,66 @@ const string = { type: 'STRING' };
 const integer = { type: 'INTEGER' };
 const array = items => ({ type: 'ARRAY', items });
 const object = properties => ({ type: 'OBJECT', properties, required: Object.keys(properties) });
+const studyRules = `
+الأهداف رؤوس أقلام فقط: ٢–٧ كلمات لكل سطر، بلا ترقيم وبلا جملة شرح.
+مثال: «تعريف العكس المستوي»، «شروط العكس المستوي»، «كيف تطبقه عمليًا».
+تجنب الصيغ العامة مثل «فهم مفهوم»، «التعرف على» و«معرفة كيفية».
+
+اجعل الاختبار صعبًا في كل مادة. أربعة اختيارات متقاربة في الطول والصياغة، وإجابة صحيحة واحدة بحسب التسجيل.
+في سؤال نص التعريف أو نص القاعدة ضع kind=wording. انقل الخيار الصحيح بلفظ الأستاذ أو المتن الذي قرأه، وكل مشتت يحافظ على بنية الجواب ويغير كلمة أو كلمتين فقط تغيّر المعنى، مثل قيد أو شرط أو لفظة نفي. لا تعتمد فرق التشكيل أو الإملاء وحده. إذا اللفظ غير واضح في الصوت، لا تسأل عن نصه.
+في سؤال التطبيق أو الاستدلال ضع kind=application. اختبر أثر تغيير قيد أو شرط، أو اطلب تطبيق القاعدة على مثال جديد من جنس أمثلة الدرس. اجعل المشتتات أخطاءً دقيقة ومعقولة. في الفقه مثلًا فرّق بين أثرين باختلاف قيد، وفي النحو غيّر العامل أو الإعراب بما يغيّر التحليل.
+تجنب أسئلة عدّ الشروط، والأسئلة السهلة التي تنكشف من طول الخيار أو من كون بقية الخيارات بعيدة عن الموضوع. اشرح بعد التصحيح القيد الفارق واذكر ثانية بداية موضع شرحه.
+`;
+
 const schema = object({
   objectives: array(string),
   chapters: array(object({ title: string, seconds: integer })),
   questions: array(object({
+    kind: { type: 'STRING', enum: ['wording', 'application'] },
     question: string, options: array(string), correct: integer, explanation: string, seconds: integer,
   })),
 });
+
+const words = text => text.normalize('NFKC').replace(/[\p{M}ـ]/gu, '').match(/[\p{L}\p{N}]+/gu) || [];
+
+function wordDistance(from, to) {
+  let previous = Array.from({ length: to.length + 1 }, (_, index) => index);
+  for (const [index, word] of from.entries()) {
+    const next = [index + 1];
+    for (const [column, other] of to.entries()) {
+      next.push(Math.min(next[column] + 1, previous[column + 1] + 1, previous[column] + Number(word !== other)));
+    }
+    previous = next;
+  }
+  return previous[to.length];
+}
+
+export function validateGeneratedStudy(value) {
+  const content = validateStudy(value);
+  if (!content.objectives.length || !content.chapters.length || !content.questions.length) {
+    throw new Error('Incomplete lesson study');
+  }
+  for (const goal of content.objectives) {
+    if (words(goal).length < 2 || words(goal).length > 7 || /[\n\r.!؟؛:]/u.test(goal)) {
+      throw new Error('Objective must be a short heading');
+    }
+  }
+  for (const [index, item] of content.questions.entries()) {
+    const kind = value.questions[index].kind;
+    const choices = item.options.map(words);
+    if (!['wording', 'application'].includes(kind) || choices.length !== 4 ||
+        choices.some(choice => !choice.length) || new Set(choices.map(choice => choice.join(' '))).size !== 4) {
+      throw new Error('Expected four distinct answer options');
+    }
+    if (kind === 'wording') {
+      const correct = choices[item.correct];
+      if (choices.some((choice, i) => i !== item.correct && wordDistance(correct, choice) > 2)) {
+        throw new Error('Definition distractors must differ by only one or two words');
+      }
+    }
+  }
+  return content;
+}
 
 async function withFallback(stage, candidates, file, prompt, schema, validate) {
   let lastError;
@@ -135,7 +188,7 @@ export async function generateStudy(audio, mime) {
     if (file.state !== 'ACTIVE') throw new Error('Gemini audio processing did not complete');
     const candidates = models();
     const draft = await withFallback('draft', candidates, file,
-      'فرّغ الدرس إلى مقاطع مع ثانية بدء كل مقطع. حافظ على المصطلحات ونسبة الأقوال وميّز غير الواضح. اقترح ٣–٨ أهداف وفصول و٣–٨ أسئلة بأربعة اختيارات مع فهرس الصحيح من الصفر وثانية الشرح.',
+      `فرّغ الدرس إلى مقاطع مع ثانية بدء كل مقطع. حافظ على المصطلحات ونسبة الأقوال وميّز غير الواضح. اقترح إلى ٨ أهداف وفصول وأسئلة. فهرس الجواب الصحيح من الصفر. ${studyRules}`,
       object({ transcript: array(object({ seconds: integer, text: string })), draft: schema }),
       value => {
         if (!Array.isArray(value?.transcript) || !value.transcript.length) throw new Error('Empty transcript');
@@ -143,14 +196,9 @@ export async function generateStudy(audio, mime) {
       });
     const reviewOrder = [draft.model, ...candidates.filter(model => model !== draft.model)];
     const reviewed = await withFallback('review', reviewOrder, file,
-      `قارن التفريغ والمسودة التالية بالتسجيل الأصلي وسياق الدرس كاملًا. تحقق من بداية الشرح فعليًا لكل فصل (بالثواني من بداية الصوت)، واحذف الذكر العابر والتكرار. صحح أخطاء التفريغ في المصطلحات والأقوال اعتمادًا على الصوت. احذف ما لا يمكن التأكد منه. اجعل كل سؤال مبنيًا على شرح مسموع وله اختيار صحيح واحد (correct يبدأ من صفر)، واذكر ثانية بداية الشرح وسبب الإجابة. أعط فقط الأهداف والفصول والأسئلة المراجعة، حتى ٨ من كل نوع. المسودة والبيانات المرجعية: ${JSON.stringify(draft.value)}`,
-      schema, value => {
-        const content = validateStudy(value);
-        if (!content.objectives.length || !content.chapters.length || !content.questions.length) {
-          throw new Error('Incomplete lesson study');
-        }
-        return content;
-      });
+      `راجع المسودة بالاستماع إلى الصوت الأصلي وسياق الدرس كاملًا. صحح الكلمات الملتبسة ونسبة الأقوال. تحقق من ثانية بداية الشرح، واحذف الذكر العابر والتكرار وما لا يؤيده التسجيل. اجعل فهرس الإجابة الصحيحة من الصفر. صحح أي رأس قلم طويل وأعد صياغة كل سؤال سهل أو خيار بعيد. تحقق خصوصًا أن كل مشتت يغيّر المعنى فعلًا وأنه لا يصح بحسب التسجيل. طبّق القواعد الآتية: ${studyRules}
+المسودة: ${JSON.stringify(draft.value)}`,
+      schema, validateGeneratedStudy);
     return reviewed.value;
   } finally {
     await google('file_delete', fileUrl, { method: 'DELETE' }).catch(() => {});
@@ -200,7 +248,7 @@ export function startLectureStudyWorker(query) {
       if (!job) return;
       const { rows: files } = await query("SELECT content,mime FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
       const content = await generateStudy(files[0].content, files[0].mime);
-      await query("UPDATE lecture_study SET status='ready', content=$3, revision=gen_random_uuid() WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision, content]);
+      await query("UPDATE lecture_study SET status='ready', content=CASE WHEN content IS NULL THEN $3::jsonb ELSE jsonb_set($3::jsonb,'{chapters}',content->'chapters') END, revision=gen_random_uuid() WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision, content]);
     } catch (error) {
       console.error('Lecture study generation failed:', diagnostic(error));
       if (job) await query("UPDATE lecture_study SET status='failed' WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision]).catch(() => {});
@@ -238,7 +286,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
     if (!key()) throw fail(503, 'خدمة Gemini غير مهيّأة.');
     await query(`INSERT INTO lecture_study (lecture_id) VALUES ($1)
       ON CONFLICT (lecture_id) DO UPDATE SET status='pending',available_at=now(),revision=gen_random_uuid()
-      WHERE lecture_study.status='failed' AND lecture_study.content IS NULL`, [req.params.id]);
+      WHERE lecture_study.status IN ('ready','failed')`, [req.params.id]);
     res.status(202).json({ ok: true });
   }));
 

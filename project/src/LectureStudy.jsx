@@ -83,10 +83,13 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
     </form>}
     {study?.canEdit && <div className="study-actions">
       {!editor && <button type="button" className="outline-button" onClick={() => setEditor({ revision: study.revision, content })}>تعديل الأهداف والفهرس والاختبار</button>}
-      {study.enabled && (!study.status || study.status === 'failed') && <button type="button" className="outline-button" disabled={busy} onClick={() => run(async () => {
-        await api(`/lectures/${id}/study/generate`, { method: 'POST' });
-        setStudy(old => ({ ...old, status: 'pending', refresh: (old.refresh || 0) + 1 }));
-      })}>{study.status === 'failed' ? 'أعد التوليد' : 'ولّد مواد الدرس'}</button>}
+      {study.enabled && (!study.status || ['ready', 'failed'].includes(study.status)) && <button type="button" className="outline-button" disabled={busy} onClick={() => {
+        if (study.content && !window.confirm('إعادة التوليد تستبدل الأهداف والاختبار عند نجاحها. يبقى الفهرس الحالي. تتابع؟')) return;
+        void run(async () => {
+          await api(`/lectures/${id}/study/generate`, { method: 'POST' });
+          setStudy(old => ({ ...old, status: 'pending', refresh: (old.refresh || 0) + 1 }));
+        });
+      }}>{study.content ? 'أعد توليد الأهداف والاختبار' : study.status === 'failed' ? 'أعد التوليد' : 'ولّد مواد الدرس'}</button>}
     </div>}
     {editor && <form className="study-editor" onSubmit={event => { event.preventDefault(); void run(async () => {
       const saved = await json(`/lectures/${id}/study`, 'PUT', editor);
