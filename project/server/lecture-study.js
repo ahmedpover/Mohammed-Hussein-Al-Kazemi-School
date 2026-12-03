@@ -99,9 +99,22 @@ const studyRules = `
 تجنب أسئلة عدّ الشروط، والأسئلة السهلة التي تنكشف من طول الخيار أو من كون بقية الخيارات بعيدة عن الموضوع. اشرح بعد التصحيح القيد الفارق واذكر ثانية بداية موضع شرحه.
 `;
 
+const chapterRules = `
+ابنِ فهرسًا تفصيليًا حسب ترتيب الشرح، بحد أقصى ٣٥ نقطة. خصص نقطة مستقلة لكل شرط، وقسم، وركن، وخطوة تطبيق، واستثناء، وإشكال وجواب، أو مثال مهم مما شرحه الأستاذ فعلًا. إذا شرح القسم الأول ثم الثاني، افصلهما بنقطتين. اذكر مضمون كل نقطة بعنوان موجز، مثل «الشرط الأول: بقاء الكيف» ثم «الشرط الثاني: بقاء الصدق»، بحسب ما تسمعه في هذا الدرس. المثال يوضّح شكل العنوان فقط.
+لا تدمج الشروط أو الأقسام تحت عنوان عام إذا شُرح كل واحد منها على حدة. عندما تُذكر القائمة بسرعة ثم تُشرح لاحقًا، اختر وقت بداية شرح كل عنصر. لا تخترع تقسيمًا أو توقيتًا، ولا تكرر نقطة عند نفس الثانية. استخدم ثواني صحيحة من بداية التسجيل لكل نقطة.
+`;
+const chapterSchema = array(object({ title: string, seconds: integer }));
+const indexSchema = object({ chapters: chapterSchema });
+
+function validateIndex(value) {
+  const { chapters } = validateStudy({ objectives: [], questions: [], chapters: value?.chapters });
+  if (!chapters.length || chapters.length !== value.chapters.length) throw new Error('Invalid detailed index');
+  return { chapters };
+}
+
 const schema = object({
   objectives: array(string),
-  chapters: array(object({ title: string, seconds: integer })),
+  chapters: chapterSchema,
   questions: array(object({
     kind: { type: 'STRING', enum: ['wording', 'application'] },
     question: string, options: array(string), correct: integer, explanation: string, seconds: integer,
@@ -163,7 +176,7 @@ async function withFallback(stage, candidates, file, prompt, schema, validate) {
   throw lastError;
 }
 
-export async function generateStudy(audio, mime) {
+export async function generateStudy(audio, mime, target = 'study') {
   const mimeType = ({ 'audio/mp3': 'audio/mpeg', 'audio/x-m4a': 'audio/mp4', 'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav' })[mime] || mime;
   const start = await google('upload_start', `${base}/upload/v1beta/files`, {
     method: 'POST',
@@ -187,8 +200,18 @@ export async function generateStudy(audio, mime) {
     }
     if (file.state !== 'ACTIVE') throw new Error('Gemini audio processing did not complete');
     const candidates = models();
+    if (target === 'chapters') {
+      const draft = await withFallback('index_draft', candidates, file,
+        `استمع إلى التسجيل وأعد فهرسًا زمنيًا. ${chapterRules}`, indexSchema, validateIndex);
+      const reviewOrder = [draft.model, ...candidates.filter(model => model !== draft.model)];
+      const reviewed = await withFallback('index_review', reviewOrder, file,
+        `استمع للتسجيل مرة ثانية وتحقق من كل عنوان وثانية، وأضف الشروط والأقسام والخطوات المشروحة التي أغفلتها المسودة. ${chapterRules}
+المسودة: ${JSON.stringify(draft.value)}`, indexSchema, validateIndex);
+      return reviewed.value;
+    }
     const draft = await withFallback('draft', candidates, file,
-      `فرّغ الدرس إلى مقاطع مع ثانية بدء كل مقطع. حافظ على المصطلحات ونسبة الأقوال وميّز غير الواضح. اقترح إلى ٨ أهداف وفصول وأسئلة. فهرس الجواب الصحيح من الصفر. ${studyRules}`,
+      `فرّغ الدرس إلى مقاطع مع ثانية بدء كل مقطع. حافظ على المصطلحات ونسبة الأقوال وميّز غير الواضح. اقترح إلى ٨ أهداف وأسئلة. فهرس الجواب الصحيح من الصفر. ${studyRules}
+${chapterRules}`,
       object({ transcript: array(object({ seconds: integer, text: string })), draft: schema }),
       value => {
         if (!Array.isArray(value?.transcript) || !value.transcript.length) throw new Error('Empty transcript');
@@ -197,6 +220,7 @@ export async function generateStudy(audio, mime) {
     const reviewOrder = [draft.model, ...candidates.filter(model => model !== draft.model)];
     const reviewed = await withFallback('review', reviewOrder, file,
       `راجع المسودة بالاستماع إلى الصوت الأصلي وسياق الدرس كاملًا. صحح الكلمات الملتبسة ونسبة الأقوال. تحقق من ثانية بداية الشرح، واحذف الذكر العابر والتكرار وما لا يؤيده التسجيل. اجعل فهرس الإجابة الصحيحة من الصفر. صحح أي رأس قلم طويل وأعد صياغة كل سؤال سهل أو خيار بعيد. تحقق خصوصًا أن كل مشتت يغيّر المعنى فعلًا وأنه لا يصح بحسب التسجيل. طبّق القواعد الآتية: ${studyRules}
+${chapterRules}
 المسودة: ${JSON.stringify(draft.value)}`,
       schema, validateGeneratedStudy);
     return reviewed.value;
@@ -214,11 +238,12 @@ export async function initLectureStudy(query) {
       revision uuid NOT NULL DEFAULT gen_random_uuid(),
       available_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS target text NOT NULL DEFAULT 'study';
     CREATE OR REPLACE FUNCTION enqueue_school_lecture_study() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.kind = 'audio' THEN
         INSERT INTO lecture_study (lecture_id) VALUES (NEW.lecture_id)
-        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL,
+        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL, target='study',
           revision=gen_random_uuid(), available_at=now();
       END IF;
       RETURN NEW;
@@ -242,13 +267,21 @@ export function startLectureStudyWorker(query) {
           WHERE status IN ('pending','processing') AND available_at<=now()
           ORDER BY available_at LIMIT 1 FOR UPDATE SKIP LOCKED
         )
-        RETURNING lecture_id, revision
+        RETURNING lecture_id, revision, target
       `);
       job = rows[0];
       if (!job) return;
       const { rows: files } = await query("SELECT content,mime FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
-      const content = await generateStudy(files[0].content, files[0].mime);
-      await query("UPDATE lecture_study SET status='ready', content=CASE WHEN content IS NULL THEN $3::jsonb ELSE jsonb_set($3::jsonb,'{chapters}',content->'chapters') END, revision=gen_random_uuid() WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision, content]);
+      const content = await generateStudy(files[0].content, files[0].mime, job.target);
+      await query(`
+        UPDATE lecture_study SET status='ready', revision=gen_random_uuid(),
+          content=CASE
+            WHEN target='chapters' THEN jsonb_set(content,'{chapters}',$3::jsonb->'chapters')
+            WHEN content IS NULL THEN $3::jsonb
+            ELSE jsonb_set($3::jsonb,'{chapters}',content->'chapters')
+          END
+        WHERE lecture_id=$1 AND revision=$2
+      `, [job.lecture_id, job.revision, content]);
     } catch (error) {
       console.error('Lecture study generation failed:', diagnostic(error));
       if (job) await query("UPDATE lecture_study SET status='failed' WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision]).catch(() => {});
@@ -277,16 +310,25 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
 
   app.get('/api/lectures/:id/study', requireUser, wrap(async (req, res) => {
     const canEdit = await access(req);
-    const {rows} = await query('SELECT status,content,revision FROM lecture_study WHERE lecture_id=$1', [req.params.id]);
+    const {rows} = await query('SELECT status,content,revision,target FROM lecture_study WHERE lecture_id=$1', [req.params.id]);
     res.set('Cache-Control', 'private, no-store').json({ ...rows[0], canEdit, enabled: Boolean(key()) });
   }));
 
   app.post('/api/lectures/:id/study/generate', requireUser, wrap(async (req, res) => {
     if (!await access(req)) throw fail(403, 'ليست لديك صلاحية التوليد.');
     if (!key()) throw fail(503, 'خدمة Gemini غير مهيّأة.');
-    await query(`INSERT INTO lecture_study (lecture_id) VALUES ($1)
-      ON CONFLICT (lecture_id) DO UPDATE SET status='pending',available_at=now(),revision=gen_random_uuid()
-      WHERE lecture_study.status IN ('ready','failed')`, [req.params.id]);
+    const target = req.body?.target ?? 'study';
+    if (!['study', 'chapters'].includes(target)) throw fail(400, 'حدد مواد الدرس أو الفهرس.');
+    const queued = await query(`
+      INSERT INTO lecture_study (lecture_id,target)
+      SELECT $1,$2 WHERE $2='study' OR EXISTS (
+        SELECT 1 FROM lecture_study WHERE lecture_id=$1 AND content IS NOT NULL
+      )
+      ON CONFLICT (lecture_id) DO UPDATE SET status='pending',target=$2,
+        available_at=now(),revision=gen_random_uuid()
+      WHERE lecture_study.status IN ('ready','failed') AND ($2='study' OR lecture_study.content IS NOT NULL)
+    `, [req.params.id, target]);
+    if (!queued.rowCount) throw fail(409, 'التوليد جارٍ أو مواد الدرس غير متاحة بعد.');
     res.status(202).json({ ok: true });
   }));
 

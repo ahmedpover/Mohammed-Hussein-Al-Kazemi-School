@@ -63,10 +63,16 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
     finally { setBusy(false); }
   };
 
+  const generating = ['pending', 'processing'].includes(study?.status);
+  const queue = target => run(async () => {
+    await json(`/lectures/${id}/study/generate`, 'POST', { target });
+    setStudy(old => ({ ...old, status: 'pending', target, refresh: (old.refresh || 0) + 1 }));
+  });
+
   return <section className="lecture-study" aria-label="مراجعة الدرس">
     {(message || error) && <p role="alert">{message || error}</p>}
-    {study?.enabled && ['pending', 'processing'].includes(study.status) && <p role="status">جارٍ إعداد فهرس الدرس والاختبار ومراجعتهما…</p>}
-    {study?.status === 'failed' && <p>تعذّر إعداد مواد مراجعة الدرس تلقائيًا.</p>}
+    {study?.enabled && generating && <p role="status">{study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
+    {study?.status === 'failed' && <p>{study.target === 'chapters' ? 'تعذّر إعداد الفهرس التفصيلي.' : 'تعذّر إعداد مواد مراجعة الدرس تلقائيًا.'}</p>}
     {!!content.objectives.length && <><h3>ما ينبغي أن تعرفه بعد الدرس</h3><ol>{content.objectives.map((goal, index) => <li key={index}>{goal}</li>)}</ol></>}
     {!!content.questions.length && <button className="outline-button" type="button" aria-expanded={quiz} onClick={() => setQuiz(!quiz)}>اختبار في الدرس</button>}
     {quiz && <form onSubmit={event => { event.preventDefault(); setSubmitted(true); }}>
@@ -85,11 +91,11 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
       {!editor && <button type="button" className="outline-button" onClick={() => setEditor({ revision: study.revision, content })}>تعديل الأهداف والفهرس والاختبار</button>}
       {study.enabled && (!study.status || ['ready', 'failed'].includes(study.status)) && <button type="button" className="outline-button" disabled={busy} onClick={() => {
         if (study.content && !window.confirm('إعادة التوليد تستبدل الأهداف والاختبار عند نجاحها. يبقى الفهرس الحالي. تتابع؟')) return;
-        void run(async () => {
-          await api(`/lectures/${id}/study/generate`, { method: 'POST' });
-          setStudy(old => ({ ...old, status: 'pending', refresh: (old.refresh || 0) + 1 }));
-        });
+        void queue('study');
       }}>{study.content ? 'أعد توليد الأهداف والاختبار' : study.status === 'failed' ? 'أعد التوليد' : 'ولّد مواد الدرس'}</button>}
+      {study.enabled && study.content && !generating && <button type="button" className="outline-button" disabled={busy} onClick={() => {
+        if (window.confirm('يحلّ الفهرس التفصيلي محل الفهرس الحالي إذا نجح التوليد. تتابع؟')) void queue('chapters');
+      }}>أعد توليد الفهرس التفصيلي</button>}
     </div>}
     {editor && <form className="study-editor" onSubmit={event => { event.preventDefault(); void run(async () => {
       const saved = await json(`/lectures/${id}/study`, 'PUT', editor);

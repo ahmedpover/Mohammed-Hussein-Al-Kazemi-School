@@ -98,3 +98,34 @@ test('missing model and invalid reviewed output fall through without uploading t
   assert.deepEqual(attempts, ['gemini-missing', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-missing', 'gemini-3.1-flash-lite']);
   assert.equal(uploads, 1);
 });
+
+test('index-only generation reviews separate conditions against the same recording', async t => {
+  const oldKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-only';
+  t.after(() => {
+    if (oldKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = oldKey;
+  });
+  const base = 'https://generativelanguage.googleapis.com';
+  const file = { name: 'files/index', state: 'ACTIVE', uri: base + '/v1beta/files/index', mimeType: 'audio/mpeg' };
+  const draft = { chapters: [{ seconds: 20, title: 'شروط العكس' }] };
+  const reviewed = { chapters: [
+    { seconds: 22, title: 'الشرط الأول: بقاء الكيف' },
+    { seconds: 45, title: 'الشرط الثاني: بقاء الصدق' },
+  ] };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
+    if (url.endsWith('/upload/mock')) return Response.json({ file });
+    if (options.method === 'DELETE') return new Response(null, { status: 204 });
+    const payload = JSON.parse(options.body);
+    requests.push(payload);
+    const result = requests.length === 1 ? draft : reviewed;
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  });
+  assert.deepEqual(await generateStudy(Buffer.from('audio sample'), 'audio/mpeg', 'chapters'), reviewed);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].contents[0].parts[0].fileData.fileUri, file.uri);
+  assert.match(requests[1].contents[0].parts[1].text, /شروط العكس/);
+  assert.deepEqual(Object.keys(requests[1].generationConfig.responseSchema.properties), ['chapters']);
+});
