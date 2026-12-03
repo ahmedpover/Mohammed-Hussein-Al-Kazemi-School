@@ -51,3 +51,36 @@ test('Gemini reviews the draft against the same audio before returning content',
   assert.match(generationRequests[1][1].text, /مقطع الدرس/);
   assert.ok(deleted);
 });
+
+test('missing model and invalid reviewed output fall through without uploading the audio again', async t => {
+  const previous = { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
+  process.env.GEMINI_API_KEY = 'test-only';
+  process.env.GEMINI_MODEL = 'gemini-missing';
+  t.after(() => {
+    for (const [name, value] of [['GEMINI_API_KEY', previous.key], ['GEMINI_MODEL', previous.model]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  const base = 'https://generativelanguage.googleapis.com';
+  const file = { name: 'files/test', state: 'ACTIVE', uri: base + '/v1beta/files/test', mimeType: 'audio/mpeg' };
+  let uploads = 0;
+  const attempts = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/upload/v1beta/files')) {
+      uploads++;
+      return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
+    }
+    if (url.endsWith('/upload/mock')) return Response.json({ file });
+    if (options.method === 'DELETE') return new Response(null, { status: 204 });
+    const model = url.split('/').at(-1).split(':')[0];
+    attempts.push(model);
+    if (model === 'gemini-missing') return new Response(null, { status: 404 });
+    const value = attempts.length === 2 ? { draft, transcript: [{ seconds: 6, text: 'مقطع الدرس' }] }
+      : attempts.length === 3 ? { objectives: [], chapters: [], questions: [] } : draft;
+    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
+  });
+  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), draft);
+  assert.deepEqual(attempts, ['gemini-missing', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-missing', 'gemini-3.1-flash-lite']);
+  assert.equal(uploads, 1);
+});
