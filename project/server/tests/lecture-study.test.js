@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateStudy, validateGeneratedStudy, validateStudy } from '../lecture-study.js';
+import { generateStudy, startLectureStudyWorker, validateGeneratedStudy, validateStudy } from '../lecture-study.js';
 
 const draft = {
   objectives: ['تعريف العكس المستوي'],
@@ -128,4 +128,45 @@ test('index-only generation reviews separate conditions against the same recordi
   assert.equal(requests[1].contents[0].parts[0].fileData.fileUri, file.uri);
   assert.match(requests[1].contents[0].parts[1].text, /شروط العكس/);
   assert.deepEqual(Object.keys(requests[1].generationConfig.responseSchema.properties), ['chapters']);
+});
+
+test('worker schedules a delayed index retry after all models return 503', { timeout: 3000 }, async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-only';
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+  const base = 'https://generativelanguage.googleapis.com';
+  const file = { name: 'files/index', state: 'ACTIVE', uri: base + '/v1beta/files/index', mimeType: 'audio/mpeg' };
+  let generationRequests = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
+    if (url.endsWith('/upload/mock')) return Response.json({ file });
+    if (options.method === 'DELETE') return new Response(null, { status: 204 });
+    generationRequests++;
+    return new Response(null, { status: 503 });
+  });
+
+  for (const retries of [0, 3]) {
+    const saved = Promise.withResolvers();
+    startLectureStudyWorker(async (sql, params) => {
+      if (sql.includes("SET status='processing'")) {
+        return { rows: [{ lecture_id: 'lesson', revision: 'revision', target: 'chapters', retry_count: retries }] };
+      }
+      if (sql.includes('FROM media')) return { rows: [{ content: Buffer.from('audio'), mime: 'audio/mpeg' }] };
+      saved.resolve({ sql, params });
+      return { rowCount: 1 };
+    });
+    const result = await saved.promise;
+    assert.deepEqual(result.params.slice(0, 2), ['lesson', 'revision']);
+    if (retries === 0) {
+      assert.match(result.sql, /status='pending'/);
+      assert.match(result.sql, /retry_count=retry_count\+1/);
+      assert.ok(result.params[2] >= 15 && result.params[2] <= 19);
+    } else {
+      assert.match(result.sql, /status='failed'/);
+    }
+  }
+  assert.equal(generationRequests, 6);
 });

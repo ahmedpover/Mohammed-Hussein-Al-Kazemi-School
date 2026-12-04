@@ -66,12 +66,12 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
   const generating = ['pending', 'processing'].includes(study?.status);
   const queue = target => run(async () => {
     await json(`/lectures/${id}/study/generate`, 'POST', { target });
-    setStudy(old => ({ ...old, status: 'pending', target, refresh: (old.refresh || 0) + 1 }));
+    setStudy(old => ({ ...old, status: 'pending', target, retryCount: 0, refresh: (old.refresh || 0) + 1 }));
   });
 
   return <section className="lecture-study" aria-label="مراجعة الدرس">
     {(message || error) && <p role="alert">{message || error}</p>}
-    {study?.enabled && generating && <p role="status">{study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
+    {study?.enabled && generating && <p role="status">{study.retryCount > 0 ? 'خدمة Gemini غير متاحة مؤقتًا. الموقع يعيد المحاولة تلقائيًا…' : study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
     {study?.status === 'failed' && <p>{study.target === 'chapters' ? 'تعذّر إعداد الفهرس التفصيلي.' : 'تعذّر إعداد مواد مراجعة الدرس تلقائيًا.'}</p>}
     {!!content.objectives.length && <><h3>ما ينبغي أن تعرفه بعد الدرس</h3><ol>{content.objectives.map((goal, index) => <li key={index}>{goal}</li>)}</ol></>}
     {!!content.questions.length && <button className="outline-button" type="button" aria-expanded={quiz} onClick={() => setQuiz(!quiz)}>اختبار في الدرس</button>}

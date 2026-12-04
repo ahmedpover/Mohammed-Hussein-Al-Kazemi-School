@@ -19,6 +19,15 @@ class GeminiHttpError extends Error {
   }
 }
 
+const retryDelays = [15, 45, 120];
+
+export function studyRetryDelay(error, retries) {
+  const transient = error instanceof GeminiHttpError
+    ? [408, 429, 500, 502, 503, 504].includes(error.status)
+    : error?.name === 'TimeoutError' || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(error?.cause?.code);
+  return transient ? retryDelays[retries] ?? null : null;
+}
+
 function diagnostic(error) {
   if (error instanceof GeminiHttpError) return `${error.stage} HTTP ${error.status}`;
   if (error instanceof SyntaxError) return 'invalid_json';
@@ -164,16 +173,18 @@ export function validateGeneratedStudy(value) {
 
 async function withFallback(stage, candidates, file, prompt, schema, validate) {
   let lastError;
+  let transientError;
   for (const model of candidates) {
     try {
       return { model, value: validate(await generate(stage, model, file, prompt, schema)) };
     } catch (error) {
       console.warn(`Gemini study ${stage} failed for ${model}: ${diagnostic(error)}`);
       if (error instanceof GeminiHttpError && error.status === 401) throw error;
+      if (studyRetryDelay(error, 0) !== null) transientError = error;
       lastError = error;
     }
   }
-  throw lastError;
+  throw transientError ?? lastError;
 }
 
 export async function generateStudy(audio, mime, target = 'study') {
@@ -239,11 +250,12 @@ export async function initLectureStudy(query) {
       available_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS target text NOT NULL DEFAULT 'study';
+    ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS retry_count integer NOT NULL DEFAULT 0;
     CREATE OR REPLACE FUNCTION enqueue_school_lecture_study() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.kind = 'audio' THEN
         INSERT INTO lecture_study (lecture_id) VALUES (NEW.lecture_id)
-        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL, target='study',
+        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL, target='study', retry_count=0,
           revision=gen_random_uuid(), available_at=now();
       END IF;
       RETURN NEW;
@@ -267,14 +279,14 @@ export function startLectureStudyWorker(query) {
           WHERE status IN ('pending','processing') AND available_at<=now()
           ORDER BY available_at LIMIT 1 FOR UPDATE SKIP LOCKED
         )
-        RETURNING lecture_id, revision, target
+        RETURNING lecture_id, revision, target, retry_count
       `);
       job = rows[0];
       if (!job) return;
       const { rows: files } = await query("SELECT content,mime FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
       const content = await generateStudy(files[0].content, files[0].mime, job.target);
       await query(`
-        UPDATE lecture_study SET status='ready', revision=gen_random_uuid(),
+        UPDATE lecture_study SET status='ready', retry_count=0, revision=gen_random_uuid(),
           content=CASE
             WHEN target='chapters' THEN jsonb_set(content,'{chapters}',$3::jsonb->'chapters')
             WHEN content IS NULL THEN $3::jsonb
@@ -283,8 +295,23 @@ export function startLectureStudyWorker(query) {
         WHERE lecture_id=$1 AND revision=$2
       `, [job.lecture_id, job.revision, content]);
     } catch (error) {
-      console.error('Lecture study generation failed:', diagnostic(error));
-      if (job) await query("UPDATE lecture_study SET status='failed' WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision]).catch(() => {});
+      const delay = job ? studyRetryDelay(error, job.retry_count) : null;
+      try {
+        if (delay !== null) {
+          const seconds = delay + Math.floor(Math.random() * 5);
+          const scheduled = await query(`
+            UPDATE lecture_study SET status='pending', retry_count=retry_count+1,
+              available_at=now()+($3::integer * interval '1 second'), revision=gen_random_uuid()
+            WHERE lecture_id=$1 AND revision=$2
+          `, [job.lecture_id, job.revision, seconds]);
+          if (scheduled.rowCount) console.warn(`Lecture study retry ${job.retry_count + 1}/${retryDelays.length} in ${seconds}s: ${diagnostic(error)}`);
+        } else {
+          console.error('Lecture study generation failed:', diagnostic(error));
+          if (job) await query("UPDATE lecture_study SET status='failed' WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision]);
+        }
+      } catch (updateError) {
+        console.error('Lecture study could not save retry state:', diagnostic(updateError));
+      }
     } finally {
       setTimeout(work, 5000).unref();
     }
@@ -310,7 +337,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
 
   app.get('/api/lectures/:id/study', requireUser, wrap(async (req, res) => {
     const canEdit = await access(req);
-    const {rows} = await query('SELECT status,content,revision,target FROM lecture_study WHERE lecture_id=$1', [req.params.id]);
+    const {rows} = await query('SELECT status,content,revision,target,retry_count AS "retryCount" FROM lecture_study WHERE lecture_id=$1', [req.params.id]);
     res.set('Cache-Control', 'private, no-store').json({ ...rows[0], canEdit, enabled: Boolean(key()) });
   }));
 
@@ -324,7 +351,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
       SELECT $1,$2 WHERE $2='study' OR EXISTS (
         SELECT 1 FROM lecture_study WHERE lecture_id=$1 AND content IS NOT NULL
       )
-      ON CONFLICT (lecture_id) DO UPDATE SET status='pending',target=$2,
+      ON CONFLICT (lecture_id) DO UPDATE SET status='pending',target=$2,retry_count=0,
         available_at=now(),revision=gen_random_uuid()
       WHERE lecture_study.status IN ('ready','failed') AND ($2='study' OR lecture_study.content IS NOT NULL)
     `, [req.params.id, target]);
@@ -342,7 +369,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
     if (expected != null && !/^[a-f0-9-]{36}$/i.test(expected)) throw fail(400, 'نسخة التعديل غير صالحة.');
     const result = expected == null
       ? await query("INSERT INTO lecture_study (lecture_id,status,content,revision) VALUES ($1,'ready',$2,$3) ON CONFLICT DO NOTHING", [req.params.id, content, revision])
-      : await query("UPDATE lecture_study SET status='ready',content=$2,revision=$3 WHERE lecture_id=$1 AND revision=$4", [req.params.id, content, revision, expected]);
+      : await query("UPDATE lecture_study SET status='ready',content=$2,revision=$3,retry_count=0 WHERE lecture_id=$1 AND revision=$4", [req.params.id, content, revision, expected]);
     if (!result.rowCount) throw fail(409, 'تغيّرت بيانات الدرس. أعد فتح صفحة المحاضرة قبل الحفظ.');
     res.json({ status: 'ready', content, revision, canEdit: true, enabled: Boolean(key()) });
   }));
