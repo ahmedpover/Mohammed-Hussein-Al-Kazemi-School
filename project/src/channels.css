@@ -371,11 +371,14 @@
 
 .channel-members-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
   margin-block: .75rem 1rem;
 }
+.channel-members-heading > div { flex: 1 1 12rem; min-inline-size: 0; }
+.channel-members-heading > .primary-button { flex: none; white-space: nowrap; }
 .channel-members-heading h3,
 .channel-members-heading p { margin: 0; }
 .channel-members-heading p,
@@ -428,5 +431,5 @@
 }
 .channel-member-submit button { width: 100%; }
 @media (max-width: 800px) {
-  .channel-member-submit { bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .channel-member-submit { bottom: calc(var(--mobile-nav-height, 76px) + env(safe-area-inset-bottom)); }
 }
