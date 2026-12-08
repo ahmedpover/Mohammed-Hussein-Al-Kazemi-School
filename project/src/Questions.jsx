@@ -1,3 +1,4 @@
+import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, AudioLines, BookOpen, Check, Clock3, FileQuestion, Globe2, ImagePlus, LockKeyhole, Mic, Plus, RefreshCw, Search, Send, Square, Trash2, UserRound, Users, Volume2, X } from 'lucide-react';
 import { api, json } from './api.js';
@@ -86,9 +87,9 @@ function NewQuestion({teachers,onCancel,onSubmit}) {
   const submit=async e=>{e.preventDefault();if(target==='teacher'&&!teacherId)return setError('اختر الأستاذ الذي تريد إرسال السؤال إليه.');setBusy(true);setError('');try{await onSubmit({topic,teacherId:target==='all'?null:teacherId,title:title.trim(),body:body.trim()});}catch(err){setError(err.message)}finally{setBusy(false)}};
   return <section className="qa-panel"><div className="qa-panel-head"><h4>طرح سؤال جديد</h4><button type="button" className="qa-back" onClick={onCancel}><ArrowRight size={18}/> رجوع</button></div>
     <form className="qa-form" onSubmit={submit}>
-      <label>موضوع السؤال<select value={topic} onChange={e=>setTopic(e.target.value)}>{TOPICS.map(t=><option key={t}>{t}</option>)}</select></label>
+      <label>موضوع السؤال<SchoolSelect aria-label="المادة" value={topic} onChange={e=>setTopic(e.target.value)}>{TOPICS.map(t=><option key={t}>{t}</option>)}</SchoolSelect></label>
       <fieldset className="qa-choices"><legend>إلى من تريد إرسال السؤال؟</legend><label><input type="radio" checked={target==='all'} onChange={()=>setTarget('all')}/> جميع الأساتذة والإدارة</label><label><input type="radio" checked={target==='teacher'} onChange={()=>setTarget('teacher')}/> أستاذ محدد</label></fieldset>
-      {target==='teacher'&&<label>اختر الأستاذ<select value={teacherId} onChange={e=>setTeacherId(e.target.value)} required><option value="">اختر من أساتذة قنواتك…</option>{teachers.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select>{teachers.length===0&&<small>لا يوجد أساتذة لقنوات انضممت إليها حالياً.</small>}</label>}
+      {target==='teacher'&&<label>اختر الأستاذ<SchoolSelect aria-label="الأستاذ" value={teacherId} onChange={e=>setTeacherId(e.target.value)} required><option value="">اختر من أساتذة قنواتك…</option>{teachers.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</SchoolSelect>{teachers.length===0&&<small>لا يوجد أساتذة لقنوات انضممت إليها حالياً.</small>}</label>}
       <label>عنوان السؤال<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={120} placeholder="مثال: ما حكم الشك بعد الصلاة؟" required /></label>
       <label>تفاصيل السؤال<textarea value={body} onChange={e=>setBody(e.target.value)} maxLength={5000} rows={6} placeholder="اكتب سؤالك بالتفصيل حتى يتمكن الأستاذ من الإجابة…" required /></label>
       <div className="qa-privacy-note"><LockKeyhole size={20}/><p><strong>خصوصية سؤالك:</strong> لن يراه بقية الطلاب حتى ينشر أحد الأساتذة إجابة عامة. وإذا اخترت أستاذاً محدداً، فلن يجيب عنه غيره، مع قدرة الإدارة على المراجعة.</p></div>

@@ -1,3 +1,4 @@
+import SchoolSelect from './SchoolSelect.jsx';
 import React, { useEffect, useState } from 'react';
 import { api, json } from './api';
 import './lecture-study.css';
@@ -113,8 +114,8 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
               {type === 'questions' && <>
                 {item.options.map((option, choice) => <label key={choice}>الاختيار {choice + 1}<input required maxLength={220} value={option}
                   onChange={e => edit(type, index, { ...item, options: item.options.map((text, i) => i === choice ? e.target.value : text) })} /></label>)}
-                <label>الاختيار الصحيح<select value={item.correct} onChange={e => edit(type, index, { ...item, correct: Number(e.target.value) })}>
-                  {item.options.map((_, choice) => <option key={choice} value={choice}>{choice + 1}</option>)}</select></label>
+                <label>الاختيار الصحيح<SchoolSelect aria-label="الإجابة الصحيحة" value={item.correct} onChange={e => edit(type, index, { ...item, correct: Number(e.target.value) })}>
+                  {item.options.map((_, choice) => <option key={choice} value={choice}>{choice + 1}</option>)}</SchoolSelect></label>
                 <label>شرح الإجابة<textarea required maxLength={500} value={item.explanation} onChange={e => edit(type, index, { ...item, explanation: e.target.value })} /></label>
               </>}
             </>}

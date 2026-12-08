@@ -1,3 +1,4 @@
+import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { api, json } from './api.js';
@@ -125,10 +126,10 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
             <Search size={17} aria-hidden="true" />
             <input type="search" aria-label="بحث عن طالب" placeholder="ابحث بالاسم أو البريد" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
-          {adding && <select aria-label="تصفية حسب الشعبة" value={group} onChange={event => setGroup(event.target.value)}>
+          {adding && <SchoolSelect aria-label="تصفية حسب الشعبة" value={group} onChange={event => setGroup(event.target.value)}>
             <option value="">كل الشعب</option>
             {groups.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>}
+          </SchoolSelect>}
         </div>
         {shown.length ? <ul className="channel-member-list">
           {shown.map(student => {
