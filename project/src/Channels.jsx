@@ -12,8 +12,14 @@ const messageTime = post => {
   return Number.isNaN(parsed.getTime()) ? (post?.date || '') : new Intl.DateTimeFormat('ar-IQ', { hour: 'numeric', minute: '2-digit', hour12: true }).format(parsed);
 };
 
-export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture }) {
-  const [activeId, setActiveId] = useMotionState(null);
+export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture, activeChannelId, onOpenChannel, onCloseChannel }) {
+  const [localActiveId, setLocalActiveId] = useMotionState(null);
+  const activeId = onOpenChannel ? activeChannelId : localActiveId;
+  const setActiveId = id => {
+    if (!onOpenChannel) setLocalActiveId(id);
+    else if (id) onOpenChannel(id);
+    else onCloseChannel();
+  };
   const [createOpen, setCreateOpen] = useMotionState(false);
   const [editOpen, setEditOpen] = useMotionState(false);
   const [search, setSearch] = useState('');
