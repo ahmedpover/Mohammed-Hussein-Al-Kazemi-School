@@ -1,3 +1,4 @@
+import SchoolSelect from './SchoolSelect.jsx';
 import React, { useState } from 'react';
 import { LockKeyhole, Mail, UserRound } from 'lucide-react';
 import './account.css';
@@ -55,7 +56,7 @@ export default function Account({ user, onLogin, onLogout }) {
       {mode === 'register' && <label>الاسم الكامل<input value={name} onChange={event => setName(event.target.value)} required maxLength="70" autoComplete="name" placeholder="اسم الطالب أو الأستاذ" /></label>}
       <label>البريد الإلكتروني<input dir="ltr" type="email" value={email} onChange={event => setEmail(event.target.value)} required autoComplete="email" placeholder="name@example.com" /></label>
       <label>كلمة المرور<input dir="ltr" type="password" value={password} onChange={event => setPassword(event.target.value)} required minLength={mode === 'register' ? 8 : 1} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} placeholder="أدخل كلمة المرور" /></label>
-      {mode === 'register' && <label>نوع الحساب<select value={role} onChange={event => setRole(event.target.value)}><option value="student">طالب</option><option value="teacher">أستاذ</option></select></label>}
+      {mode === 'register' && <label>نوع الحساب<SchoolSelect aria-label="نوع الحساب" value={role} onChange={event => setRole(event.target.value)}><option value="student">طالب</option><option value="teacher">أستاذ</option></SchoolSelect></label>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : mode === 'login' ? 'دخول' : 'إنشاء الحساب والدخول'}</button>
     </form>

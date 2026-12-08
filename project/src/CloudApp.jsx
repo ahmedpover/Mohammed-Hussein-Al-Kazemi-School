@@ -1,3 +1,4 @@
+import SchoolSelect from './SchoolSelect.jsx';
 import LectureStudy, { useLectureStudy } from './LectureStudy.jsx';
 import MobileNavigation from './MobileNavigation.jsx';
 import PushOptIn from './PushOptIn.jsx';
@@ -182,9 +183,9 @@ function LectureForm({ initial, channels, onSave, onCancel }) {
   }
   return <form className="cloud-lecture-form" onSubmit={submit}>
     <label>عنوان المحاضرة<input value={title} onChange={e => setTitle(e.target.value)} required maxLength="100" /></label>
-    <label>القناة التي ستُنشر فيها<select value={channelId} onChange={e => changeChannel(e.target.value)} required>
+    <label>القناة التي ستُنشر فيها<SchoolSelect aria-label="القناة" value={channelId} onChange={e => changeChannel(e.target.value)} required>
       <option value="">اختر قناة…</option>{channels.map(item => <option key={item.id} value={item.id}>{item.name} — {item.subject}</option>)}
-    </select></label>
+    </SchoolSelect></label>
     {selectedChannel && <p className="scope-note">ستظهر هذه المحاضرة لطلاب قناة «{selectedChannel.name}» المنضمّين إليها فقط. المادة: {selectedChannel.subject}.</p>}
     {!channels.length && <p className="form-note">لا توجد قناة متاحة للنشر حالياً.</p>}
     <label>الكتاب<input value={book} onChange={e => setBook(e.target.value)} required maxLength="100" /></label>
