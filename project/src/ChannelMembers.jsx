@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { api, json } from './api.js';
 
 function matches(student, search) {
@@ -15,12 +15,14 @@ function StudentInfo({ student }) {
   </span>;
 }
 
-export default function ChannelMembers({ channel, canAdd, userId, onBack }) {
+export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd, onCancelAdd, onBack }) {
   const path = `/channels/${channel.id}/members`;
   const [members, setMembers] = useState([]);
   const [available, setAvailable] = useState([]);
   const [memberSearch, setMemberSearch] = useState('');
   const [availableSearch, setAvailableSearch] = useState('');
+  const [group, setGroup] = useState('');
+  const addingRef = useRef(false);
   const [selected, setSelected] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -48,7 +50,17 @@ export default function ChannelMembers({ channel, canAdd, userId, onBack }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function change(action, success) {
+  useEffect(() => {
+    addingRef.current = adding;
+    if (!adding) {
+      setAvailableSearch('');
+      setGroup('');
+      setSelected([]);
+    }
+    return () => { addingRef.current = false; };
+  }, [adding]);
+
+  async function change(action, success, afterSave) {
     setBusy(true);
     setError('');
     setMessage('');
@@ -56,6 +68,7 @@ export default function ChannelMembers({ channel, canAdd, userId, onBack }) {
       const result = await action();
       setMessage(success(result));
       await reload();
+      afterSave?.();
     } catch (cause) {
       setError(cause.message);
     } finally {
@@ -69,7 +82,9 @@ export default function ChannelMembers({ channel, canAdd, userId, onBack }) {
       const result = await json(path, 'POST', { studentIds: selected });
       setSelected([]);
       return result;
-    }, ({ added }) => added ? `تمت إضافة ${added} من الطلاب إلى القناة.` : 'الحسابات المختارة منضمّة إلى القناة.');
+    }, ({ added }) => added ? `تمت إضافة ${added} من الطلاب إلى القناة.` : 'الحسابات المختارة منضمّة إلى القناة.', () => {
+      if (addingRef.current) onCancelAdd();
+    });
   }
 
   function remove(student) {
@@ -80,45 +95,63 @@ export default function ChannelMembers({ channel, canAdd, userId, onBack }) {
     );
   }
 
-  const shownMembers = members.filter(student => matches(student, memberSearch));
-  const shownAvailable = available.filter(student => matches(student, availableSearch));
+  const groups = [...new Set(available.map(student => student.groupName).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, 'ar'));
+  const list = adding ? available : members;
+  const search = adding ? availableSearch : memberSearch;
+  const setSearch = adding ? setAvailableSearch : setMemberSearch;
+  const shown = list.filter(student => matches(student, search) && (!adding || !group || student.groupName === group));
 
   return <section className="section-block channel-members">
-    <button className="back-button" onClick={onBack}><ArrowRight size={17} /> العودة إلى القناة</button>
-    <h3>طلاب القناة</h3>
-    <p>{channel.name}</p>
+    <button className="back-button" onClick={adding ? onCancelAdd : onBack} disabled={busy}>
+      <ArrowRight size={17} /> {adding ? 'العودة إلى طلاب القناة' : 'العودة إلى القناة'}
+    </button>
+    <div className="channel-members-heading">
+      <div>
+        <h3>{adding ? 'إضافة طلاب' : `طلاب القناة (${members.length})`}</h3>
+        <p>{channel.name}</p>
+      </div>
+      {!adding && canAdd && <button type="button" className="primary-button" onClick={onAdd} disabled={busy}>
+        <Plus size={17} /> إضافة
+      </button>}
+    </div>
     {message && <p role="status">{message}</p>}
     {error && <p className="form-error" role="alert">{error} <button className="text-button" disabled={busy || loading} onClick={load}>إعادة التحميل</button></p>}
     {loading && <p role="status">جارٍ تحميل الطلاب…</p>}
-    {loaded && <fieldset disabled={busy || loading}>
-      <legend>الطلاب المنضمّون ({members.length})</legend>
-      <label className="channel-member-search"><Search size={17} aria-hidden="true" />
-        <input type="search" aria-label="ابحث بين الطلاب المنضمّين" placeholder={canAdd ? 'ابحث بالاسم أو البريد أو الشعبة' : 'ابحث بالاسم أو الشعبة'} value={memberSearch} onChange={event => setMemberSearch(event.target.value)} />
-      </label>
-      {shownMembers.length ? <ul className="channel-member-list">
-        {shownMembers.map(student => <li key={student.id}>
-          <StudentInfo student={student} />
-          {student.id !== userId && <button type="button" className="text-button danger-text" aria-label={`إزالة ${student.name} من القناة`} onClick={() => remove(student)}>إزالة</button>}
-        </li>)}
-      </ul> : <p className="quiet-empty">{members.length ? 'لا توجد نتائج مطابقة.' : 'لا يوجد طلاب منضمّون إلى القناة.'}</p>}
-    </fieldset>}
-    {loaded && canAdd && <form onSubmit={addSelected}>
-      <fieldset disabled={busy || loading}>
-        <legend>إضافة طلاب مسجّلين</legend>
-        <label className="channel-member-search"><Search size={17} aria-hidden="true" />
-          <input type="search" aria-label="ابحث بين الطلاب المتاحين للإضافة" placeholder="ابحث بالاسم أو البريد أو الشعبة" value={availableSearch} onChange={event => setAvailableSearch(event.target.value)} />
-        </label>
-        {shownAvailable.length ? <ul className="channel-member-list">
-          {shownAvailable.map(student => <li key={student.id}><label>
-            <input type="checkbox" checked={selected.includes(student.id)} disabled={selected.length >= 500 && !selected.includes(student.id)} onChange={event => {
-              const checked = event.target.checked;
-              setSelected(ids => checked ? [...ids, student.id] : ids.filter(id => id !== student.id));
-            }} />
-            <StudentInfo student={student} />
-          </label></li>)}
-        </ul> : <p className="quiet-empty">{available.length ? 'لا توجد نتائج مطابقة.' : 'لا يوجد طلاب مسجّلون متاحون للإضافة.'}</p>}
-        <button className="primary-button" disabled={!selected.length} type="submit">إضافة المحدّدين ({selected.length})</button>
-        {selected.length > 0 && <button className="text-button" type="button" onClick={() => setSelected([])}>إلغاء التحديد</button>}
+    {loaded && <form onSubmit={adding ? addSelected : event => event.preventDefault()}>
+      <fieldset disabled={busy || loading} aria-label={adding ? 'إضافة طلاب' : 'الطلاب المنضمّون'}>
+        <div className="channel-member-filters">
+          <label className="channel-member-search">
+            <Search size={17} aria-hidden="true" />
+            <input type="search" aria-label="بحث عن طالب" placeholder="ابحث بالاسم أو البريد" value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          {adding && <select aria-label="تصفية حسب الشعبة" value={group} onChange={event => setGroup(event.target.value)}>
+            <option value="">كل الشعب</option>
+            {groups.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>}
+        </div>
+        {shown.length ? <ul className="channel-member-list">
+          {shown.map(student => {
+            const checked = selected.includes(student.id);
+            return <li key={student.id} className={adding && checked ? 'channel-member-selected' : undefined}>
+              {adding ? <label>
+                <input type="checkbox" checked={checked} disabled={selected.length >= 500 && !checked} onChange={event => {
+                  const include = event.target.checked;
+                  setSelected(ids => include ? [...ids, student.id] : ids.filter(id => id !== student.id));
+                }} />
+                <StudentInfo student={student} />
+              </label> : <>
+                <StudentInfo student={student} />
+                {student.id !== userId && <button type="button" className="channel-member-remove" aria-label={`إزالة ${student.name} من القناة`} onClick={() => remove(student)}>
+                  <X size={19} aria-hidden="true" />
+                </button>}
+              </>}
+            </li>;
+          })}
+        </ul> : <p className="quiet-empty">{list.length ? 'لا توجد نتائج مطابقة.' : adding ? 'لا يوجد طلاب مسجّلون متاحون للإضافة.' : 'لا يوجد طلاب منضمّون إلى القناة.'}</p>}
+        {adding && <div className="channel-member-submit">
+          <button className="primary-button" disabled={!selected.length} type="submit">إضافة المحدّدين ({selected.length})</button>
+        </div>}
       </fieldset>
     </form>}
   </section>;
