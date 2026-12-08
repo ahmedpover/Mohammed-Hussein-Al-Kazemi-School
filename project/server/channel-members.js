@@ -17,14 +17,14 @@ export function installChannelMemberRoutes(app, { query, requireUser, wrap, fail
     await requireChannelManager(req);
     const { rows } = await query(
       `SELECT u.id, u.name, u.role, g.name AS "groupName",
-              CASE WHEN $2 THEN u.email END AS email
+              u.email
        FROM memberships m
        JOIN users u ON u.id = m.user_id
        LEFT JOIN student_group_members gm ON gm.student_id = u.id
        LEFT JOIN student_groups g ON g.id = gm.group_id
        WHERE m.channel_id = $1 AND u.role IN ${studentRoles}
        ORDER BY u.name, u.id`,
-      [req.params.id, req.actor.role === 'admin'],
+      [req.params.id],
     );
     res.json(rows);
   }));

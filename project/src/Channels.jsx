@@ -13,7 +13,7 @@ const messageTime = post => {
   return Number.isNaN(parsed.getTime()) ? (post?.date || '') : new Intl.DateTimeFormat('ar-IQ', { hour: 'numeric', minute: '2-digit', hour12: true }).format(parsed);
 };
 
-export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture, activeChannelId, onOpenChannel, onCloseChannel, viewingMembers, onOpenMembers, onCloseMembers }) {
+export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture, activeChannelId, onOpenChannel, onCloseChannel, viewingMembers, addingMembers, onAddMembers, onCloseAddMembers, onOpenMembers, onCloseMembers }) {
   const [localActiveId, setLocalActiveId] = useMotionState(null);
   const activeId = onOpenChannel ? activeChannelId : localActiveId;
   const setActiveId = id => {
@@ -35,7 +35,7 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
 
   const canManage = Boolean(active && (isAdmin || (isTeacher && active.ownerId === userId) || (isRep && joined.includes(active.id))));
   if (viewingMembers && canManage) {
-    return <ChannelMembers key={active.id} channel={active} canAdd={isAdmin} userId={userId} onBack={onCloseMembers} />;
+    return <ChannelMembers key={active.id} channel={active} canAdd={isAdmin} userId={userId} adding={isAdmin && addingMembers} onAdd={() => onAddMembers(active.id)} onCancelAdd={onCloseAddMembers} onBack={onCloseMembers} />;
   }
 
   return <div className="channels-area">
