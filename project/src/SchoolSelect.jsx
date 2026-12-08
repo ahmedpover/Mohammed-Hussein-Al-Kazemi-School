@@ -45,17 +45,17 @@ export default function SchoolSelect({ children, value, onChange, disabled, requ
       onInvalid={event => { event.preventDefault(); open(); }}>
       {children}
     </select>
-    <dialog ref={dialog} className="school-select-dialog" aria-labelledby={titleId}
+    <dialog ref={dialog} className="school-dialog" aria-labelledby={titleId}
       onClick={event => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
         dialog.current.close();
       }}
       onClose={() => trigger.current?.focus({ preventScroll: true })}>
-      <div className="school-select-panel">
-        <div className="school-select-header">
+      <div className="school-dialog-panel">
+        <div className="school-dialog-header">
           <h3 id={titleId}>{label}</h3>
-          <button type="button" className="school-select-close" aria-label="إغلاق القائمة" onClick={() => dialog.current.close()}><X size={20} aria-hidden="true" /></button>
+          <button type="button" className="school-dialog-close" aria-label="إغلاق القائمة" onClick={() => dialog.current.close()}><X size={20} aria-hidden="true" /></button>
         </div>
         <div className="school-select-options">
           {options.filter(option => !required || option.value !== '').map(option =>
