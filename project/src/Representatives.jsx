@@ -1,16 +1,18 @@
+import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, {useEffect,useState} from 'react';
 import {Users,Plus,Trash2,Copy} from 'lucide-react';
 import {api,json} from './api.js';
 
 export default function Representatives(){
+  const dialogs = useSchoolDialogs();
  const [people,setPeople]=useState([]),[groups,setGroups]=useState([]);
  const [form,setForm]=useState({email:'',name:'',groupId:'',active:true,inviteCode:''});
  const [open,setOpen]=useState(false),[issued,setIssued]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  async function refresh(){const [reps,all]=await Promise.all([api('/admin/representatives'),api('/admin/student-groups')]);setPeople(reps);setGroups(all);}
  useEffect(()=>{refresh().catch(e=>setError(e.message));},[]);
  async function submit(e){e.preventDefault();setBusy(true);setError('');try{const result=await json('/admin/representatives','POST',form);setIssued(result.inviteCode);setOpen(false);setForm({email:'',name:'',groupId:'',active:true,inviteCode:''});await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}
- async function remove(person){if(!window.confirm(`إلغاء دعوة الممثل ${person.name} وإيقاف دخوله؟`))return;setBusy(true);setError('');try{await api(`/admin/representatives/${encodeURIComponent(person.email)}`,{method:'DELETE'});await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function remove(person){if(!await dialogs.confirm(`إلغاء دعوة الممثل ${person.name} وإيقاف دخوله؟`, { action: 'إلغاء الدعوة', danger: true }))return;setBusy(true);setError('');try{await api(`/admin/representatives/${encodeURIComponent(person.email)}`,{method:'DELETE'});await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}
  return <div className="cloud-admin"><section className="section-block"><div className="section-head"><div><h3>ممثلو الشعب</h3><p>أنشئ حساب الممثل واربطه بشعبته. تظهر له القنوات بعد انضمامه إليها، ويستطيع تسجيل حضور شعبته فقط.</p></div><button type="button" className="primary-button" onClick={()=>{setIssued('');setOpen(true);setForm({email:'',name:'',groupId:groups[0]?.id||'',active:true,inviteCode:''});}}><Plus size={17}/> إضافة ممثل</button></div>
  {error&&<p className="form-error" role="alert">{error}</p>}
  {issued&&<div className="account-notice" role="status"><strong>رمز الدعوة:</strong> <code dir="ltr">{issued}</code><button className="secondary-button" type="button" onClick={()=>navigator.clipboard?.writeText(issued).catch(()=>{})}><Copy size={15}/> نسخ</button><p>انسخ الرمز وأعطه للممثل بصورة خاصة؛ لا يظهر لاحقاً.</p></div>}

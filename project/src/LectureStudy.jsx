@@ -1,3 +1,4 @@
+import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useEffect, useState } from 'react';
 import { api, json } from './api';
@@ -36,6 +37,7 @@ export function useLectureStudy(id) {
 }
 
 export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
+  const dialogs = useSchoolDialogs();
   const [editor, setEditor] = useState(null);
   const [quiz, setQuiz] = useState(false);
   const [answers, setAnswers] = useState({});
@@ -90,12 +92,12 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
     </form>}
     {study?.canEdit && <div className="study-actions">
       {!editor && <button type="button" className="outline-button" onClick={() => setEditor({ revision: study.revision, content })}>تعديل الأهداف والفهرس والاختبار</button>}
-      {study.enabled && (!study.status || ['ready', 'failed'].includes(study.status)) && <button type="button" className="outline-button" disabled={busy} onClick={() => {
-        if (study.content && !window.confirm('إعادة التوليد تستبدل الأهداف والاختبار عند نجاحها. يبقى الفهرس الحالي. تتابع؟')) return;
+      {study.enabled && (!study.status || ['ready', 'failed'].includes(study.status)) && <button type="button" className="outline-button" disabled={busy} onClick={async () => {
+        if (study.content && !await dialogs.confirm('إعادة التوليد تستبدل الأهداف والاختبار عند نجاحها. يبقى الفهرس الحالي. تتابع؟')) return;
         void queue('study');
       }}>{study.content ? 'أعد توليد الأهداف والاختبار' : study.status === 'failed' ? 'أعد التوليد' : 'ولّد مواد الدرس'}</button>}
-      {study.enabled && study.content && !generating && <button type="button" className="outline-button" disabled={busy} onClick={() => {
-        if (window.confirm('يحلّ الفهرس التفصيلي محل الفهرس الحالي إذا نجح التوليد. تتابع؟')) void queue('chapters');
+      {study.enabled && study.content && !generating && <button type="button" className="outline-button" disabled={busy} onClick={async () => {
+        if (await dialogs.confirm('يحلّ الفهرس التفصيلي محل الفهرس الحالي إذا نجح التوليد. تتابع؟')) void queue('chapters');
       }}>أعد توليد الفهرس التفصيلي</button>}
     </div>}
     {editor && <form className="study-editor" onSubmit={event => { event.preventDefault(); void run(async () => {

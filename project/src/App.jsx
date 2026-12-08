@@ -1,3 +1,4 @@
+import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, Bookmark, Check, ChevronLeft,
@@ -35,6 +36,7 @@ function IconButton({ icon: Icon, label, onClick, className = '', pressed }) {
 }
 
 export default function App() {
+  const dialogs = useSchoolDialogs();
   const [user, setUser] = useState(() => { try { return JSON.parse(sessionStorage.getItem(SESSION_KEY)) || null; } catch { return null; } });
   const role = user?.role || null;
   const login = account => { try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(account)); } catch { /* Session stays in memory. */ } setUser(account); setPage('home'); }; 
@@ -136,7 +138,7 @@ export default function App() {
     go('lectures');
   };
   const deleteLecture = async id => {
-    if (!window.confirm('حذف هذه المحاضرة وملفاتها من المعاينة؟')) return;
+    if (!await dialogs.confirm('حذف هذه المحاضرة وملفاتها من المعاينة؟', { action: 'حذف', danger: true })) return;
     setLectures(old => old.filter(l => l.id !== id));
     setFavorites(old => old.filter(item => item !== id));
     setHistory(old => old.filter(item => item !== id));
@@ -169,13 +171,13 @@ export default function App() {
     })})));
   };
   const deletePost = async (channelId, postId) => {
-    if (!window.confirm('حذف هذا المنشور؟')) return;
+    if (!await dialogs.confirm('حذف هذا المنشور؟', { action: 'حذف', danger: true })) return;
     setChannels(old => old.map(channel => channel.id === channelId ? { ...channel, posts: (channel.posts || []).filter(post => post.id !== postId) } : channel));
     try { await removeAttachments(postId, ['image']); } catch { /* Storage may be unavailable in direct file preview. */ }
     flash('حُذف المنشور');
   };
   const deleteChannel = async channel => {
-    if (!window.confirm(`حذف قناة «${channel.name}» وكل منشوراتها؟`)) return false;
+    if (!await dialogs.confirm(`حذف قناة «${channel.name}» وكل منشوراتها؟`, { action: 'حذف القناة', danger: true })) return false;
     setChannels(old => old.filter(item => item.id !== channel.id));
     setJoinedByUser(old => Object.fromEntries(Object.entries(old).map(([id, joined]) => [id, joined.filter(item => item !== channel.id)])));
     for (const post of channel.posts || []) {

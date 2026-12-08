@@ -1,3 +1,4 @@
+import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
@@ -17,6 +18,7 @@ function StudentInfo({ student }) {
 }
 
 export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd, onCancelAdd, onBack }) {
+  const dialogs = useSchoolDialogs();
   const path = `/channels/${channel.id}/members`;
   const [members, setMembers] = useState([]);
   const [available, setAvailable] = useState([]);
@@ -88,8 +90,8 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
     });
   }
 
-  function remove(student) {
-    if (!window.confirm(`إزالة «${student.name}» من القناة؟`)) return;
+  async function remove(student) {
+    if (!await dialogs.confirm(`إزالة «${student.name}» من القناة؟`, { title: 'إزالة الطالب', action: 'إزالة', danger: true })) return;
     void change(
       () => api(`${path}/${student.id}`, { method: 'DELETE' }),
       () => 'تمت إزالة الطالب من القناة.',
