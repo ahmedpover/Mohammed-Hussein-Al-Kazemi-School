@@ -1,6 +1,7 @@
 import { useMotionState } from './motion.js';
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CheckCircle2, FileText, Hash, Headphones, ImagePlus, MessageSquare, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
+import ChannelMembers from './ChannelMembers.jsx';
 import './channels.css';
 
 const subjectName = id => ({ fiqh: 'الفقه', usul: 'أصول الفقه', aqida: 'العقائد' })[id] || id || 'مادة غير محددة';
@@ -12,7 +13,7 @@ const messageTime = post => {
   return Number.isNaN(parsed.getTime()) ? (post?.date || '') : new Intl.DateTimeFormat('ar-IQ', { hour: 'numeric', minute: '2-digit', hour12: true }).format(parsed);
 };
 
-export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture, activeChannelId, onOpenChannel, onCloseChannel }) {
+export default function Channels({ role, userId, channelTeachers = [], channels, lectures = [], joined, allowedSubjects, onCreate, onUpdate, onJoin, onLeave, onPost, onPoll, onVote, onDeletePost, onDeleteChannel, onOpenLecture, activeChannelId, onOpenChannel, onCloseChannel, viewingMembers, onOpenMembers, onCloseMembers }) {
   const [localActiveId, setLocalActiveId] = useMotionState(null);
   const activeId = onOpenChannel ? activeChannelId : localActiveId;
   const setActiveId = id => {
@@ -32,6 +33,11 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
   const found = lookedUp ? channels.find(channel => channel.handle === lookedUp) : null;
   const mine = isAdmin ? channels : isTeacher ? channels.filter(channel => !channel.ownerId || channel.ownerId === userId) : channels.filter(channel => joined.includes(channel.id));
 
+  const canManage = Boolean(active && (isAdmin || (isTeacher && active.ownerId === userId) || (isRep && joined.includes(active.id))));
+  if (viewingMembers && canManage) {
+    return <ChannelMembers key={active.id} channel={active} canAdd={isAdmin} userId={userId} onBack={onCloseMembers} />;
+  }
+
   return <div className="channels-area">
     <div className="channels-intro">
       <div><span className="overline">قنوات المواد</span><h3>{isAdmin ? 'قنوات المواد المنشورة' : isTeacher ? 'انشر توجيهات المادة في قناتها' : 'تابع توجيهات أساتذتك'}</h3><p>{isAdmin ? 'استعرض قنوات الأساتذة ومنشوراتهم وأدر محتوى القنوات عند الحاجة.' : isTeacher ? 'أنشئ قناة بمعرّف خاص، ثم انشر التعليمات والصور لطلاب المادة.' : 'ابحث عن معرّف القناة الذي يعطيك إياه الأستاذ، ثم انضم إليها.'}</p></div>
@@ -42,7 +48,7 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
       <button className="back-button" onClick={() => setActiveId(null)}><ArrowRight size={17} /> جميع القنوات</button>
       <div className="channel-cover"><div className="channel-emblem"><BookOpen size={26} /></div><div><span>{subjectName(active.subject)} · {active.book || 'لم يُذكر الكتاب'}</span><h3>{active.name}</h3><p>{active.description || 'قناة المادة التعليمية'}</p><code dir="ltr">@{active.handle}</code></div></div>
       {!isTeacher && !isAdmin && !joined.includes(active.id) ? <div className="channel-join-required"><p>انضم إلى القناة للاطلاع على منشوراتها.</p><button className="primary-button" onClick={() => onJoin(active.id)}>الانضمام للقناة</button></div> : <>
-        <div className="channel-detail-actions">{(isAdmin || (isTeacher && active.ownerId === userId)) && <button className="text-button" onClick={() => setEditOpen(true)}><Pencil size={16} /> تعديل معلومات القناة</button>}{(isAdmin || (isTeacher && active.ownerId === userId)) ? <button className="text-button danger-text" onClick={async () => { try { if (await onDeleteChannel(active)) setActiveId(null); } catch { /* The parent displays the error. */ } }}>حذف القناة <Trash2 size={16} /></button> : <button className="text-button" onClick={() => { onLeave(active.id); setActiveId(null); }}>مغادرة القناة</button>}</div>
+        <div className="channel-detail-actions">{canManage && onOpenMembers && <button className="text-button" onClick={() => onOpenMembers(active.id)}><Users size={16} /> طلاب القناة</button>}{(isAdmin || (isTeacher && active.ownerId === userId)) && <button className="text-button" onClick={() => setEditOpen(true)}><Pencil size={16} /> تعديل معلومات القناة</button>}{(isAdmin || (isTeacher && active.ownerId === userId)) ? <button className="text-button danger-text" onClick={async () => { try { if (await onDeleteChannel(active)) setActiveId(null); } catch { /* The parent displays the error. */ } }}>حذف القناة <Trash2 size={16} /></button> : <button className="text-button" onClick={() => { onLeave(active.id); setActiveId(null); }}>مغادرة القناة</button>}</div>
         <section className="channel-lectures-section">
           <div className="channel-posts-head"><h3><Headphones size={19} /> محاضرات القناة</h3><span>{activeLectures.length} محاضرات</span></div>
           {activeLectures.length ? <div className="lecture-stack">{activeLectures.map(lecture => <article className="lecture-row" key={lecture.id}><div className="round-icon mint"><Headphones size={20} /></div><button className="lecture-main" onClick={() => onOpenLecture?.(lecture.id)}><strong>{lecture.title}</strong><span>{lecture.book} · {lecture.date}</span></button><span className="channel-lecture-files">{lecture.audioUrl ? <Headphones size={16} aria-label="يتضمن تسجيلاً صوتيًا" /> : null}{lecture.pdfUrl ? <FileText size={16} aria-label="يتضمن ملف PDF" /> : null}</span></article>)}</div> : <div className="channel-empty"><Headphones size={23} /><p>لا توجد محاضرات منشورة في هذه القناة بعد.</p></div>}

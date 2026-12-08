@@ -1,3 +1,4 @@
+import { installChannelMemberRoutes } from './channel-members.js';
 import { initLectureStudy, installLectureStudyRoutes, startLectureStudyWorker } from './lecture-study.js';
 import {validUUID} from './attendance-policy.js';
 import {canRepresentativeManageChannel} from './representative-policy.js';
@@ -313,6 +314,8 @@ app.patch('/api/channels/:id',requireUser,wrap(async(req,res)=>{
  res.json({ok:true});
 }));
 app.delete('/api/channels/:id',requireUser,wrap(async(req,res)=>{ if(req.actor.role==='representative')throw fail(403,'الممثل لا يستطيع حذف القناة.'); await owner(req,'channels',req.params.id); await query('DELETE FROM channels WHERE id=$1',[req.params.id]); res.json({ok:true}); }));
+installChannelMemberRoutes(app, { query, requireUser, wrap, fail, admin, owner });
+
 app.post('/api/channels/:id/join',requireUser,wrap(async(req,res)=>{ const {rowCount}=await query('SELECT 1 FROM channels WHERE id=$1',[req.params.id]); if(!rowCount) throw fail(404,'القناة غير موجودة.'); await query('INSERT INTO memberships(user_id,channel_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[req.actor.id,req.params.id]); res.json({ok:true}); }));
 app.delete('/api/channels/:id/join',requireUser,wrap(async(req,res)=>{ await query('DELETE FROM memberships WHERE user_id=$1 AND channel_id=$2',[req.actor.id,req.params.id]); res.json({ok:true}); }));
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1}});
