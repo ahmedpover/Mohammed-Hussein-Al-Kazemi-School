@@ -266,7 +266,7 @@ export async function initLectureStudy(query) {
   `);
 }
 
-export function startLectureStudyWorker(query) {
+export function startLectureStudyWorker(query, audioStore = null) {
   if (!key()) return;
   const work = async () => {
     let job;
@@ -283,8 +283,11 @@ export function startLectureStudyWorker(query) {
       `);
       job = rows[0];
       if (!job) return;
-      const { rows: files } = await query("SELECT content,mime FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
-      const content = await generateStudy(files[0].content, files[0].mime, job.target);
+      const { rows: files } = await query("SELECT content,mime,object_key FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
+      const file = files[0];
+      if (!file || (file.object_key && !audioStore)) throw new Error('Lecture audio unavailable');
+      const audio = file.object_key ? await audioStore.read(file.object_key) : file.content;
+      const content = await generateStudy(audio, file.mime, job.target);
       await query(`
         UPDATE lecture_study SET status='ready', retry_count=0, revision=gen_random_uuid(),
           content=CASE
