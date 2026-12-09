@@ -4,7 +4,6 @@ export const loadChannelTeachers=()=>api('/admin/channel-teachers');
 export const loadStudent=id=>api(`/admin/students/${id}`);
 export const deleteStudent=(id,confirmName)=>json(`/admin/students/${id}`,'DELETE',{confirmName});
 export const deleteTeacher=(email,confirmEmail)=>json(`/admin/teachers/${encodeURIComponent(email)}`,'DELETE',{confirmEmail});
-export const saveCourse=(id,courseNumber)=>json(`/admin/students/${id}`,'PATCH',{courseNumber});
 export const sendStudentNotification=(id,message)=>json(`/admin/students/${id}/notifications`,'POST',{message});
 export const markNotificationRead=id=>json(`/notifications/${id}/read`,'PATCH',{});
 export const formatDate=date;
