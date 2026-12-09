@@ -1,14 +1,14 @@
 import { api, json, date } from './api.js';
 export const loadStudents=()=>api('/admin/students');
-export const loadChannelTeachers=()=>api('/admin/channel-teachers');
+export const loadChannelTeachers=signal=>api('/admin/channel-teachers',{signal});
 export const loadStudent=id=>api(`/admin/students/${id}`);
 export const deleteStudent=(id,confirmName)=>json(`/admin/students/${id}`,'DELETE',{confirmName});
 export const deleteTeacher=(email,confirmEmail)=>json(`/admin/teachers/${encodeURIComponent(email)}`,'DELETE',{confirmEmail});
 export const sendStudentNotification=(id,message)=>json(`/admin/students/${id}/notifications`,'POST',{message});
 export const markNotificationRead=id=>json(`/notifications/${id}/read`,'PATCH',{});
 export const formatDate=date;
-export const loadData=()=>api('/data');
-export const loadPosts=id=>api(`/channels/${id}/posts`);
+export const loadData=signal=>api('/data',{signal});
+export const loadPosts=(id,signal)=>api(`/channels/${id}/posts`,{signal});
 export const saveInvite=payload=>json('/invites','POST',payload);
 export const createChannel=async(_user,data)=>{const result=await json('/channels','POST',data);return result.id;};
 export const updateChannel=(channel,data)=>json(`/channels/${channel.id}`,'PATCH',data);
