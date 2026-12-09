@@ -19,17 +19,25 @@ class GeminiHttpError extends Error {
   }
 }
 
+class GeminiOutputError extends Error {
+  constructor(stage, reason) {
+    super(reason);
+    this.stage = stage;
+  }
+}
+
 const retryDelays = [15, 45, 120];
 
 export function studyRetryDelay(error, retries) {
   const transient = error instanceof GeminiHttpError
     ? [408, 429, 500, 502, 503, 504].includes(error.status)
-    : error?.name === 'TimeoutError' || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(error?.cause?.code);
+    : error instanceof GeminiOutputError || error?.name === 'TimeoutError' || ['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(error?.cause?.code);
   return transient ? retryDelays[retries] ?? null : null;
 }
 
 function diagnostic(error) {
   if (error instanceof GeminiHttpError) return `${error.stage} HTTP ${error.status}`;
+  if (error instanceof GeminiOutputError) return `${error.stage}: ${error.message}`;
   if (error instanceof SyntaxError) return 'invalid_json';
   if (error.name === 'TimeoutError') return 'timeout';
   return 'invalid_output_or_request';
@@ -89,8 +97,14 @@ async function generate(stage, model, file, prompt, schema) {
     }),
   });
   const candidate = (await response.json()).candidates?.[0];
-  if (candidate?.finishReason !== 'STOP') throw new Error('Incomplete Gemini response');
-  return JSON.parse(candidate.content.parts.filter(part => !part.thought).map(part => part.text || '').join(''));
+  if (candidate?.finishReason !== 'STOP' || !Array.isArray(candidate.content?.parts)) {
+    throw new GeminiOutputError(stage, 'incomplete_response');
+  }
+  try {
+    return JSON.parse(candidate.content.parts.filter(part => !part.thought).map(part => part.text || '').join(''));
+  } catch {
+    throw new GeminiOutputError(stage, 'invalid_json');
+  }
 }
 
 const string = { type: 'STRING' };
@@ -174,12 +188,22 @@ export function validateGeneratedStudy(value) {
 async function withFallback(stage, candidates, file, prompt, schema, validate) {
   let lastError;
   let transientError;
+  let needsCorrection = false;
   for (const model of candidates) {
     try {
-      return { model, value: validate(await generate(stage, model, file, prompt, schema)) };
+      const instructions = needsCorrection
+        ? `${prompt}\nتحقّق قبل الإرسال من اكتمال جميع الحقول، وصحّة التوقيت، ومطابقة الأهداف والخيارات لقيود الصياغة.`
+        : prompt;
+      const output = await generate(stage, model, file, instructions, schema);
+      try {
+        return { model, value: validate(output) };
+      } catch {
+        throw new GeminiOutputError(stage, 'invalid_structure');
+      }
     } catch (error) {
       console.warn(`Gemini study ${stage} failed for ${model}: ${diagnostic(error)}`);
       if (error instanceof GeminiHttpError && error.status === 401) throw error;
+      if (error instanceof GeminiOutputError) needsCorrection = true;
       if (studyRetryDelay(error, 0) !== null) transientError = error;
       lastError = error;
     }
@@ -209,7 +233,8 @@ export async function generateStudy(audio, mime, target = 'study') {
       await new Promise(resolve => setTimeout(resolve, 2000));
       file = await (await google('file_status', fileUrl)).json();
     }
-    if (file.state !== 'ACTIVE') throw new Error('Gemini audio processing did not complete');
+    if (file.state === 'PROCESSING') throw new GeminiOutputError('file_status', 'processing_timeout');
+    if (file.state !== 'ACTIVE') throw new Error('Gemini audio processing failed');
     const candidates = models();
     if (target === 'chapters') {
       const draft = await withFallback('index_draft', candidates, file,

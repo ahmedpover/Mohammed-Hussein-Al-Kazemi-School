@@ -1,7 +1,7 @@
 import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useEffect, useState } from 'react';
-import { api, json } from './api';
+import { api, json } from './api.js';
 import './lecture-study.css';
 
 const empty = { objectives: [], chapters: [], questions: [] };
@@ -12,26 +12,42 @@ const blank = {
 };
 const labels = { objectives: 'هدف', chapters: 'موضوع', questions: 'سؤال' };
 
+const statusRetryDelays = [4500, 9000, 18000, 30000];
+const waiting = status => status === 'pending' || status === 'processing';
+const transientStatus = error => error instanceof TypeError || error instanceof SyntaxError
+  || error?.name === 'TimeoutError' || [408, 429, 500, 502, 503, 504].includes(error?.status);
+
 export function useLectureStudy(id) {
   const [study, setStudy] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!id) return;
-    let stopped = false;
+    const controller = new AbortController();
     let timer;
+    let failures = 0;
     const load = async () => {
       try {
-        const next = await api(`/lectures/${id}/study`);
-        if (stopped) return;
+        const next = await api(`/lectures/${id}/study`, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        if (controller.signal.aborted) return;
+        failures = 0;
         setStudy(next);
         setError('');
-        if (next.enabled && ['pending', 'processing'].includes(next.status)) timer = setTimeout(load, 4500);
+        if (next.enabled && waiting(next.status)) timer = setTimeout(load, statusRetryDelays[0]);
       } catch (cause) {
-        if (!stopped) setError(cause.message);
+        if (controller.signal.aborted) return;
+        if (transientStatus(cause)) {
+          const delay = statusRetryDelays[Math.min(failures++, statusRetryDelays.length - 1)];
+          if (failures >= 3) setError('تعذّر تحديث حالة إعداد المراجعة. ستُعاد المحاولة تلقائيًا.');
+          timer = setTimeout(load, delay);
+        } else {
+          setError(cause.message);
+        }
       }
     };
     void load();
-    return () => { stopped = true; clearTimeout(timer); };
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [id, study?.refresh]);
   return { study, setStudy, error };
 }
@@ -62,19 +78,19 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
     setBusy(true);
     setMessage('');
     try { await action(); }
-    catch (cause) { setMessage(cause.message); }
+    catch (cause) { setMessage(transientStatus(cause) ? 'تعذّر الاتصال بالخادم. حاول مرة أخرى.' : cause.message); }
     finally { setBusy(false); }
   };
 
-  const generating = ['pending', 'processing'].includes(study?.status);
+  const generating = waiting(study?.status);
   const queue = target => run(async () => {
     await json(`/lectures/${id}/study/generate`, 'POST', { target });
-    setStudy(old => ({ ...old, status: 'pending', target, retryCount: 0, refresh: (old.refresh || 0) + 1 }));
+    setStudy(old => ({ ...old, status: 'pending', target, retryCount: 0, refresh: (old?.refresh || 0) + 1 }));
   });
 
   return <section className="lecture-study" aria-label="مراجعة الدرس">
     {(message || error) && <p role="alert">{message || error}</p>}
-    {study?.enabled && generating && <p role="status">{study.retryCount > 0 ? 'خدمة Gemini غير متاحة مؤقتًا. الموقع يعيد المحاولة تلقائيًا…' : study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
+    {study?.enabled && generating && !error && <p role="status">{study.retryCount > 0 ? 'جارٍ إعادة المحاولة تلقائيًا لإعداد المراجعة…' : study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
     {study?.status === 'failed' && <p>{study.target === 'chapters' ? 'تعذّر إعداد الفهرس التفصيلي.' : 'تعذّر إعداد مواد مراجعة الدرس تلقائيًا.'}</p>}
     {!!content.objectives.length && <><h3>ما ينبغي أن تعرفه بعد الدرس</h3><ol>{content.objectives.map((goal, index) => <li key={index}>{goal}</li>)}</ol></>}
     {!!content.questions.length && <button className="outline-button" type="button" aria-expanded={quiz} onClick={() => setQuiz(!quiz)}>اختبار في الدرس</button>}
