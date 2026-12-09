@@ -5,7 +5,7 @@ import MobileNavigation from './MobileNavigation.jsx';
 import PushOptIn from './PushOptIn.jsx';
 import LecturePlayer from './LecturePlayer.jsx';
 import { useMotionState } from './motion.js';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { BookOpen, GraduationCap, LogOut, Moon, Sun, UserRound, Users, Plus, Headphones, MessagesSquare, X, Trash2, ArrowRight, FileText, Bell } from 'lucide-react';
 import { me, logout, deleteAccount, date, api, json } from './api.js';
 import CloudAccount from './CloudAccount.jsx';
@@ -19,6 +19,7 @@ import AttendanceHistory from './AttendanceHistory.jsx';
 import Representatives from './Representatives.jsx';
 import { createChannel, updateChannel, createPost, createPoll, votePoll, formatDate, joinChannel, leaveChannel, removeChannel, removeLecture, removePost, saveInvite, saveLecture, loadData, loadPosts, deleteTeacher, loadChannelTeachers } from './cloudData.js';
 import { useSchoolNavigation } from './navigation.js';
+import { useSchoolResource } from './school-resource.js';
 import './cloud.css';
 
 const SCHOOL = 'مدرسة الشيخ محمد حسين الكاظمي';
@@ -33,13 +34,6 @@ export default function CloudApp() {
   const [error, setError] = useState('');
   const { route, open, close, reset } = useSchoolNavigation();
   const { page, lectureId: selectedLecture, attendanceLessonId: requestedAttendanceLesson } = route;
-  const [channels, setChannels] = useState([]);
-  const [channelTeachers, setChannelTeachers] = useState([]);
-  const [posts, setPosts] = useState({});
-  const [joined, setJoined] = useState([]);
-  const [lectures, setLectures] = useState([]);
-  const [invites, setInvites] = useState([]);
-  const [notifications, setNotifications] = useState([]);
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('hawza-cloud-dark') === '1'; } catch { return false; } });
   const [editingLecture, setEditingLecture] = useMotionState(undefined);
   const [toast, setToast] = useState('');
@@ -72,14 +66,36 @@ export default function CloudApp() {
   }
   useEffect(() => { (async()=>{const accountId=new URLSearchParams(location.search).get('account');if(accountId && /^[0-9a-f-]{36}$/i.test(accountId)){try{await json('/auth/switch','POST',{accountId});}catch{/* Keep current account if the target was removed from device. */}const params=new URLSearchParams(location.search);params.delete('account');history.replaceState(null,'',location.pathname+(params.toString()?'?'+params:''));}await refreshUser(true);})().catch(() => {setUser(null);setError('تعذر الاتصال بالخادم.');}); }, []);
   useEffect(() => { try { localStorage.setItem('hawza-cloud-dark', dark ? '1' : '0'); } catch {} }, [dark]);
-  const refresh = async () => { const data=await loadData();if(user?.role === 'admin') { try { setChannelTeachers(await loadChannelTeachers()); } catch { setChannelTeachers([]); } }setChannels(data.channels);setLectures(data.lectures.map(item=>({...item,date:date(item.createdAt)})));setJoined(data.joined);setInvites(data.invites);setNotifications(data.notifications || []);const visible=data.channels.filter(item=>identity?.role==='admin'||item.ownerId===user?.id||data.joined.includes(item.id));const all=await Promise.all(visible.map(async item=>[item.id,await loadPosts(item.id)]));setPosts(Object.fromEntries(all.map(([id,items])=>[id,items.map(item=>({...item,date:date(item.createdAt)}))]))); };
-  useEffect(() => { if(!identity)return;let alive=true;const update=()=>{if(alive)refresh().catch(()=>setError('تعذر تحميل البيانات.'));};update();const timer=setInterval(update,7000);return()=>{alive=false;clearInterval(timer);}; },[identity?.id]);
+  const accountId = identity?.id;
+  const role = identity?.role;
+  const loadAccountData = useCallback(async signal => {
+    const data = await loadData(signal);
+    return { ...data, lectures: data.lectures.map(item => ({ ...item, date: date(item.createdAt) })) };
+  }, [accountId]);
+  const { value: data, error: dataError, reload: refresh } = useSchoolResource(
+    loadAccountData, Boolean(accountId), 'تعذّر تحميل بيانات المدرسة. ستُعاد المحاولة تلقائيًا.',
+  );
+  const { channels = [], lectures = [], joined = [], invites = [], notifications = [] } = data || {};
+  const loadTeachers = useCallback(signal => loadChannelTeachers(signal), [accountId]);
+  const { value: channelTeachers = [], error: teachersError } = useSchoolResource(
+    loadTeachers, role === 'admin' && page === 'channels', 'تعذّر تحميل قائمة الأساتذة.',
+  );
+  const activeChannelId = page === 'channels' && !route.viewingMembers ? route.channelId : null;
+  const canReadPosts = channels.some(channel => channel.id === activeChannelId
+    && (role === 'admin' || channel.ownerId === accountId || joined.includes(channel.id)));
+  const loadActivePosts = useCallback(async signal => {
+    const items = await loadPosts(activeChannelId, signal);
+    return items.map(item => ({ ...item, date: date(item.createdAt) }));
+  }, [accountId, activeChannelId]);
+  const { value: activePosts, error: postsError, reload: refreshPosts } = useSchoolResource(
+    loadActivePosts, Boolean(accountId && canReadPosts), 'تعذّر تحميل رسائل هذه القناة.',
+  );
   const signOut=async()=>{try{await logout();}catch(e){setError(e.message);return;}setPlayingLecture(null);try{setDeviceAccounts((await api('/auth/accounts')).accounts);}catch{setDeviceAccounts([]);}setUser(null);setIdentity(null);reset();};
-  const switchTo=async accountId=>{if(accountId===user?.id)return;setSwitching(true);setError('');try{await json('/auth/switch','POST',{accountId});setPlayingLecture(null);setPosts({});setChannels([]);setLectures([]);setJoined([]);setNotifications([]);setIdentity(null);await refreshUser();}catch(e){setError(e.message);}finally{setSwitching(false);}};
-  const onAddedAccount=async()=>{setAddingAccount(false);setPlayingLecture(null);setPosts({});setChannels([]);setLectures([]);setJoined([]);setNotifications([]);setIdentity(null);await refreshUser();};
+  const switchTo=async accountId=>{if(accountId===user?.id)return;setSwitching(true);setError('');try{await json('/auth/switch','POST',{accountId});setPlayingLecture(null);setIdentity(null);await refreshUser();}catch(e){setError(e.message);}finally{setSwitching(false);}};
+  const onAddedAccount=async()=>{setAddingAccount(false);setPlayingLecture(null);setIdentity(null);await refreshUser();};
   const removeMyAccount=async event=>{event.preventDefault();setDeleteBusy(true);setError('');try { await deleteAccount(deletePassword);setIdentity(null);setUser(null);reset();try{setDeviceAccounts((await api('/auth/accounts')).accounts);}catch{setDeviceAccounts([]);}setDeletePassword('');setDeletingAccount(false); } catch(cause) {setError(cause.message||'تعذر حذف الحساب.');} finally {setDeleteBusy(false);} };
   const say = message => { setToast(message); setTimeout(() => setToast(''), 3800); };
-  const attempt = async (action, success) => { try { setError(''); const result = await action(); if (success) say(success); await refresh(); return result; } catch (cause) { setError(cause.message || 'تعذر تنفيذ العملية.'); throw cause; } };
+  const attempt = async (action, success) => { try { setError(''); const result = await action(); if (success) say(success); await Promise.all([refresh(), refreshPosts()]); return result; } catch (cause) { setError(cause.message || 'تعذر تنفيذ العملية.'); throw cause; } };
   function profileSaved(update) {
     if (update.name && update.id) {
       setDeviceAccounts(accounts => accounts.map(account => account.id === update.id ? { ...account, name: update.name } : account));
@@ -89,7 +105,6 @@ export default function CloudApp() {
     setIdentity(current => current && { ...current, ...update });
   }
 
-  const role = identity?.role;
   const isTeacher = role === 'teacher';
   const isRep = role === 'representative';
   const mine = lectures.filter(item => item.ownerId === user?.id || channels.some(channel => channel.id === item.channelId && channel.ownerId === user?.id));
@@ -97,7 +112,7 @@ export default function CloudApp() {
   const lecturePublishChannels = role === 'admin' ? channels : isRep ? channels.filter(item=>joined.includes(item.id)) : teacherChannels;
   const canPublishLectures = role === 'admin' || isTeacher || isRep;
   const listed = isTeacher ? mine : ['student','representative'].includes(role) ? lectures.filter(item => item.channelId && joined.includes(item.channelId)) : lectures;
-  const displayChannels = channels.map(channel => ({ ...channel, posts: posts[channel.id] || [] }));
+  const displayChannels = channels.map(channel => channel.id === activeChannelId ? { ...channel, posts: activePosts } : channel);
   const unread = notifications.filter(item => !item.readAt).length;
 
   if (user === undefined) return <div className="app cloud-loading">جارٍ تحميل حساب المدرسة…</div>;
@@ -124,14 +139,14 @@ export default function CloudApp() {
   const title = {home:'الرئيسية',teachers:'إدارة الأساتذة',representatives:'ممثلو الشعب',students:'سجل الطلاب','account-names':'أسماء الحسابات',channels:'قنوات المواد',lectures:'المحاضرات',questions:'الأسئلة والأجوبة',attendance:'الحضور والغياب',notifications:'إشعاراتي',account:'الحساب'}[page];
   const navigation = <>{/* Shared links keep mobile and desktop permissions identical. */}<div className="sidebar-head"><Brand /></div><span className="side-caption">القائمة الرئيسية</span><nav className="side-nav">{tabs.map(([id, label, Icon]) => <button key={id} onClick={() => navigate(id)} aria-current={page === id ? 'page' : undefined} className={`side-link ${page === id ? 'active' : ''}`}><Icon size={19} />{label}</button>)}</nav><div className="sidebar-bottom"><div className="school-mark"><span>المنصة التعليمية</span><strong>{SCHOOL}</strong></div><button className="side-link" onClick={() => setDark(!dark)}>{dark ? <Sun size={19} /> : <Moon size={19} />}{dark ? 'الوضع الفاتح' : 'الوضع الداكن'}</button><button className="side-link" onClick={() => navigate('account')}><Users size={19}/> تبديل الحساب</button><button className="side-link logout" onClick={signOut}><LogOut size={19} />إزالة الحساب الحالي من الجهاز</button></div></>;
   return <div className={`app cloud-app ${dark ? 'dark' : ''}`}><div className="workspace"><aside className="sidebar desktop-sidebar">{navigation}</aside>
-    <div className="content-wrap"><header className="topbar"><div className="topbar-start"><MobileNavigation dark={dark} openInHistory={Boolean(route.drawer)} onOpen={() => open({ ...route, drawer: true })} onClose={() => close({ page })}>{navigation}</MobileNavigation><span className="topbar-title">{SCHOOL}</span></div><div className="topbar-end"><span className="demo-pill">حساب المدرسة</span><div className="avatar">{identity.name?.[0] || 'ح'}</div></div></header><main className="main-content"><div className="page-heading"><div><span className="overline">{role === 'admin' ? 'الإدارة' : role === 'teacher' ? 'الأستاذ' : role === 'representative' ? 'ممثل الشعبة' : 'الطالب'} / {title}</span><h2>{title}</h2></div></div>{error && <div className="cloud-error" role="alert">{error}<button aria-label="إغلاق التنبيه" onClick={() => setError('')}><X size={17} /></button></div>}
+    <div className="content-wrap"><header className="topbar"><div className="topbar-start"><MobileNavigation dark={dark} openInHistory={Boolean(route.drawer)} onOpen={() => open({ ...route, drawer: true })} onClose={() => close({ page })}>{navigation}</MobileNavigation><span className="topbar-title">{SCHOOL}</span></div><div className="topbar-end"><span className="demo-pill">حساب المدرسة</span><div className="avatar">{identity.name?.[0] || 'ح'}</div></div></header><main className="main-content"><div className="page-heading"><div><span className="overline">{role === 'admin' ? 'الإدارة' : role === 'teacher' ? 'الأستاذ' : role === 'representative' ? 'ممثل الشعبة' : 'الطالب'} / {title}</span><h2>{title}</h2></div></div>{dataError && <div className="cloud-error" role="status">{dataError}<button type="button" className="text-button" onClick={refresh}>إعادة المحاولة</button></div>}{error && <div className="cloud-error" role="alert">{error}<button aria-label="إغلاق التنبيه" onClick={() => setError('')}><X size={17} /></button></div>}
       {page === 'home' && <>{<PushOptIn key={user.id} />}<div className="welcome-banner"><div><span className="welcome-kicker">مرحبًا، {identity.name}</span><h3>{role === 'admin' ? 'لوحة إدارة المدرسة' : role === 'teacher' ? 'موادك ومحاضراتك' : isRep ? 'قنواتك وتسجيل الحضور' : 'تابع موادك وقنواتك'}</h3><p>{role === 'admin' ? 'تابع الطلاب والأساتذة والقنوات والمحاضرات من حساب الإدارة.' : role === 'teacher' ? 'انشر الدروس والقنوات في المواد التي اعتمدتها الإدارة.' : isRep ? 'انضم للقنوات المطلوبة، وسجّل حضور طلاب شعبتك واعتمده.' : 'ابحث عن قناة أستاذك واطلع على المحاضرات المنشورة.'}</p><button onClick={() => navigate(role === 'admin' ? 'teachers' : role === 'teacher' ? 'lectures' : 'channels')}>{role === 'admin' ? 'إدارة الأساتذة' : role === 'teacher' ? 'محاضراتي' : 'قنوات المواد'}</button></div><div className="arch-motif" aria-hidden="true"><GraduationCap size={48} /></div></div>{role === 'teacher' && <p className="scope-note">المواد المعتمدة لك: {identity.subjects.join('، ') || 'لا توجد مادة مخصصة بعد'}</p>}<div className="cloud-shortcuts">{(role === 'admin' ? [['الأساتذة', 'teachers', Users], ['الطلاب', 'students', GraduationCap], ['القنوات', 'channels', MessagesSquare], ['المحاضرات', 'lectures', Headphones], ['الأسئلة والأجوبة', 'questions', FileText], ['الحضور والغياب','attendance',GraduationCap]] : isRep ? [['قنوات المواد','channels',MessagesSquare],['المحاضرات','lectures',Headphones],['تسجيل الحضور','attendance',GraduationCap], ['الأسئلة والأجوبة','questions',FileText]] : [['قنوات المواد', 'channels', MessagesSquare], ['المحاضرات', 'lectures', Headphones], ['الأسئلة والأجوبة', 'questions', FileText]]).map(([name, id, Icon]) => <button key={id} onClick={() => navigate(id)} className="channel-home-link"><Icon size={24} /><strong>{name}</strong></button>)}</div></>}
       {page === 'teachers' && role === 'admin' && <TeacherManagement invites={invites} onSave={data => attempt(() => saveInvite(data), 'حُفظت بيانات الأستاذ')} onDelete={email => attempt(() => deleteTeacher(email,email), 'حُذف حساب الأستاذ ودعوته')} />}
       {page === 'representatives' && role === 'admin' && <Representatives />}
       {page === 'account-names' && role === 'admin' && <AdminAccountProfiles onSaved={profileSaved} />}
       {page === 'students' && role === 'admin' && <AdminStudents channels={channels} onOpenAttendance={lessonId=>open({ page: 'attendance', attendanceLessonId: lessonId })} />}
       {page === 'attendance' && (role === 'admin' || isRep) && <Attendance representative={isRep} subjects={channels.map(x=>x.subject)} initialLessonId={requestedAttendanceLesson} />}
-      {page === 'channels' && <Channels role={role} userId={user.id} channelTeachers={channelTeachers} channels={displayChannels} lectures={lectures} joined={joined} allowedSubjects={isTeacher ? identity.subjects : undefined} activeChannelId={route.channelId ?? null} onOpenChannel={channelId => open({ page: 'channels', channelId })} onCloseChannel={() => close({ page: 'channels' })} viewingMembers={route.viewingMembers} addingMembers={route.addingMembers} onAddMembers={channelId => open({ page: 'channels', channelId, viewingMembers: true, addingMembers: true })} onCloseAddMembers={() => close({ page: 'channels', channelId: route.channelId, viewingMembers: true })} onOpenMembers={channelId => open({ page: 'channels', channelId, viewingMembers: true })} onCloseMembers={() => close({ page: 'channels', channelId: route.channelId })} onOpenLecture={lectureId => open({ page: 'lectures', lectureId })}
+      {page === 'channels' && <Channels postsError={postsError} postsLoading={canReadPosts && !activePosts && !postsError} onRetryPosts={refreshPosts} teachersError={teachersError} role={role} userId={user.id} channelTeachers={channelTeachers} channels={displayChannels} lectures={lectures} joined={joined} allowedSubjects={isTeacher ? identity.subjects : undefined} activeChannelId={route.channelId ?? null} onOpenChannel={channelId => open({ page: 'channels', channelId })} onCloseChannel={() => close({ page: 'channels' })} viewingMembers={route.viewingMembers} addingMembers={route.addingMembers} onAddMembers={channelId => open({ page: 'channels', channelId, viewingMembers: true, addingMembers: true })} onCloseAddMembers={() => close({ page: 'channels', channelId: route.channelId, viewingMembers: true })} onOpenMembers={channelId => open({ page: 'channels', channelId, viewingMembers: true })} onCloseMembers={() => close({ page: 'channels', channelId: route.channelId })} onOpenLecture={lectureId => open({ page: 'lectures', lectureId })}
         onCreate={data => attempt(() => createChannel(user, data, identity.name), 'أُنشئت القناة')}
         onUpdate={(channel,data) => attempt(() => updateChannel(channel,data), 'حُفظت معلومات القناة')}
         onJoin={id => attempt(() => joinChannel(user.id, id), 'انضممت إلى القناة').catch(() => {})}
@@ -139,7 +154,7 @@ export default function CloudApp() {
         onPost={(id, post) => attempt(() => createPost(user, id, post), 'نُشرت الرسالة')}
         onPoll={(id,poll) => attempt(() => createPoll(id,poll), 'نُشر الاستفتاء')}
         onVote={(postId,choice) => attempt(() => votePoll(postId,choice), 'تم تسجيل التصويت')}
-        onDeletePost={async (id, postId) => { const post = (posts[id] || []).find(item => item.id === postId); if (post && await dialogs.confirm('حذف هذا المنشور؟', { action: 'حذف', danger: true })) attempt(() => removePost(id, post), 'حُذف المنشور').catch(() => {}); }}
+        onDeletePost={async (id, postId) => { const post = (id === activeChannelId ? activePosts || [] : []).find(item => item.id === postId); if (post && await dialogs.confirm('حذف هذا المنشور؟', { action: 'حذف', danger: true })) attempt(() => removePost(id, post), 'حُذف المنشور').catch(() => {}); }}
         onDeleteChannel={async channel => { if (!await dialogs.confirm(`حذف قناة «${channel.name}» ومنشوراتها؟`, { action: 'حذف القناة', danger: true })) return false; await attempt(() => removeChannel(channel), 'حُذفت القناة'); return true; }} />}
       {page === 'lectures' && (selectedLecture ? <LectureView key={selectedLecture} lecture={lectures.find(item => item.id === selectedLecture) || selectedLecture} onBack={() => close({ page: 'lectures' })} onPlay={setPlayingLecture} /> : <section className="section-block cloud-lectures"><div className="section-head"><div><h3>{isTeacher ? 'محاضراتي' : 'المواد والمحاضرات'}</h3><p>عدد المحاضرات: {listed.length}</p></div>{canPublishLectures && <button className="primary-button" onClick={() => { if (!lecturePublishChannels.length) { say(role === 'admin' ? 'لا توجد قنوات منشأة بعد. اطلب من أحد الأساتذة إنشاء قناة أولاً.' : isRep ? 'انضم إلى قناة أولًا لتتمكّن من نشر المحاضرات فيها.' : 'أنشئ قناة أولاً، ثم اخترها عند نشر المحاضرة.'); return; } setEditingLecture(null); }}><Plus size={17} /> إضافة محاضرة</button>}</div>{canPublishLectures && editingLecture !== undefined && <LectureForm initial={editingLecture} channels={lecturePublishChannels} onCancel={() => setEditingLecture(undefined)} onSave={async data => { await attempt(() => saveLecture(user, data, editingLecture, identity.name), 'حُفظت المحاضرة'); setEditingLecture(undefined); }} />}{listed.length ? <div className="lecture-stack">{listed.map(item => <article className="lecture-row" key={item.id}><div className="round-icon mint"><BookOpen size={21} /></div><button className="lecture-main" onClick={() => open({ page: 'lectures', lectureId: item.id })}><strong>{item.title}</strong><span>{item.channelName ? `${item.channelName} · ` : ''}{item.subject} · {item.book} · {item.date}</span></button>{((isTeacher && item.ownerId === user.id) || (role === 'admin' && item.ownerId === user.id) || (isRep && joined.includes(item.channelId))) && <><button className="row-action" onClick={() => setEditingLecture(item)}>تعديل</button><button className="row-action danger-text" onClick={async () => { if (await dialogs.confirm('حذف هذه المحاضرة؟', { action: 'حذف', danger: true })) attempt(() => removeLecture(item), 'حُذفت المحاضرة').catch(() => {}); }} aria-label="حذف المحاضرة"><Trash2 size={16} /></button></>}</article>)}</div> : <p className="quiet-empty">لا توجد محاضرات منشورة بعد.</p>}</section>)}
       {page === 'questions' && <Questions role={role} userId={user.id} />}
