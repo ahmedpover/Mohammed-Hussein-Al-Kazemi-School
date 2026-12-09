@@ -130,7 +130,7 @@ test('index-only generation reviews separate conditions against the same recordi
   assert.deepEqual(Object.keys(requests[1].generationConfig.responseSchema.properties), ['chapters']);
 });
 
-test('worker schedules a delayed index retry after all models return 503', { timeout: 3000 }, async t => {
+test('worker retries temporary overload or invalid generated output, and stops when retries are exhausted', { timeout: 3000 }, async t => {
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-only';
   t.after(() => {
@@ -140,15 +140,18 @@ test('worker schedules a delayed index retry after all models return 503', { tim
   const base = 'https://generativelanguage.googleapis.com';
   const file = { name: 'files/index', state: 'ACTIVE', uri: base + '/v1beta/files/index', mimeType: 'audio/mpeg' };
   let generationRequests = 0;
+  let badOutput = false;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
     if (url.endsWith('/upload/mock')) return Response.json({ file });
     if (options.method === 'DELETE') return new Response(null, { status: 204 });
     generationRequests++;
+    if (badOutput) return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] });
     return new Response(null, { status: 503 });
   });
 
-  for (const retries of [0, 3]) {
+  for (const [retries, invalid] of [[0, false], [0, true], [3, false]]) {
+    badOutput = invalid;
     const saved = Promise.withResolvers();
     startLectureStudyWorker(async (sql, params) => {
       if (sql.includes("SET status='processing'")) {
@@ -168,5 +171,5 @@ test('worker schedules a delayed index retry after all models return 503', { tim
       assert.match(result.sql, /status='failed'/);
     }
   }
-  assert.equal(generationRequests, 6);
+  assert.equal(generationRequests, 9);
 });
