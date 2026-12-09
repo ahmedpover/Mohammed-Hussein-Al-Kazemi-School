@@ -6,6 +6,7 @@ import {canRepresentativeManageChannel} from './representative-policy.js';
 import { validateChannelPoll, validatePollChoice } from './channel-poll-policy.js';
 import { getPushPublicKey, validSubscription, sendWebPush } from './web-push.js';
 import { sendMedia } from './media-response.js';
+import { createLectureAudioStore } from './lecture-audio-store.js';
 import { provisionAdmins } from './admin-bootstrap.js';
 import { createQuestionsRouter, initQuestionTables } from './questions.js';
 import { createAttendanceRouter, initAttendanceTables } from './attendance.js';
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 const scrypt = promisify(rawScrypt);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
 const app = express();
+const audioStore = createLectureAudioStore();
 app.disable('x-powered-by');
 // Railway terminates HTTPS at its proxy and forwards the original scheme.
 app.set('trust proxy', 1);
@@ -88,6 +90,23 @@ async function init() {
  CREATE TABLE IF NOT EXISTS student_groups(id uuid PRIMARY KEY,name text NOT NULL UNIQUE,created_at timestamptz NOT NULL DEFAULT now());
  CREATE TABLE IF NOT EXISTS student_group_members(group_id uuid NOT NULL REFERENCES student_groups(id) ON DELETE CASCADE,student_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(group_id,student_id));
  CREATE TABLE IF NOT EXISTS representative_invites(email text PRIMARY KEY,name text NOT NULL,group_id uuid NOT NULL REFERENCES student_groups(id) ON DELETE RESTRICT,active boolean NOT NULL DEFAULT true,code_hash text NOT NULL);`);
+ await query(`ALTER TABLE media ADD COLUMN IF NOT EXISTS object_key text;
+ CREATE TABLE IF NOT EXISTS lecture_audio_cleanup (object_key text PRIMARY KEY, available_at timestamptz NOT NULL DEFAULT now() + interval '3 hours');
+ CREATE OR REPLACE FUNCTION enqueue_lecture_audio_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  IF OLD.object_key IS NOT NULL THEN
+    IF TG_OP = 'DELETE' THEN
+      INSERT INTO lecture_audio_cleanup(object_key) VALUES (OLD.object_key) ON CONFLICT DO NOTHING;
+    ELSIF OLD.object_key IS DISTINCT FROM NEW.object_key THEN
+      INSERT INTO lecture_audio_cleanup(object_key) VALUES (OLD.object_key) ON CONFLICT DO NOTHING;
+    END IF;
+  END IF;
+  RETURN NULL;
+ END;
+ $$;
+ DROP TRIGGER IF EXISTS enqueue_lecture_audio_cleanup ON media;
+ CREATE TRIGGER enqueue_lecture_audio_cleanup AFTER UPDATE OF object_key OR DELETE ON media
+ FOR EACH ROW EXECUTE FUNCTION enqueue_lecture_audio_cleanup();`);
  await migrateStudentAccounts(query);
  // The same web-push endpoint can belong to several separate accounts on one device.
  await query('ALTER TABLE push_subscriptions DROP CONSTRAINT IF EXISTS push_subscriptions_endpoint_key');
@@ -363,8 +382,48 @@ async function authorizeLectureRead(req,lecture){ if(req.actor.role==='admin'||l
 app.post('/api/lectures',requireUser,wrap(async(req,res)=>{ const {title,channelId,book,description=''}=req.body; const channel=await lectureChannel(req,channelId); if(!valid(title,100)||!valid(book,100)||typeof description!=='string'||description.length>500)throw fail(400,'بيانات المحاضرة غير مكتملة.');const lectureId=id();await query('INSERT INTO lectures(id,title,subject,book,description,owner_id,teacher_name,channel_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[lectureId,title.trim(),channel.subject,book.trim(),description.trim(),req.actor.id,req.actor.name,channel.id]);pushChannel(channel.id,{title:'محاضرة جديدة',body:title.trim(),url:`/?page=lectures&lecture=${lectureId}`});res.status(201).json({id:lectureId}); }));
 app.put('/api/lectures/:id',requireUser,wrap(async(req,res)=>{ const item=await owner(req,'lectures',req.params.id); const channel=await lectureChannel(req,req.body.channelId);if(!valid(req.body.title,100)||!valid(req.body.book,100)||typeof req.body.description!=='string'||req.body.description.length>500)throw fail(400,'بيانات المحاضرة غير صالحة.');await query('UPDATE lectures SET title=$1,subject=$2,book=$3,description=$4,channel_id=$5 WHERE id=$6',[req.body.title.trim(),channel.subject,req.body.book.trim(),req.body.description.trim(),channel.id,item.id]);res.json({ok:true}); }));
 app.delete('/api/lectures/:id',requireUser,wrap(async(req,res)=>{ await owner(req,'lectures',req.params.id);await query('DELETE FROM lectures WHERE id=$1',[req.params.id]);res.json({ok:true}); }));
-app.post('/api/lectures/:id/media/:kind',requireUser,wrap(async(req,res,next)=>{ await owner(req,'lectures',req.params.id);next(); }),lectureUpload.single('file'),wrap(async(req,res)=>{ const kind=req.params.kind,file=req.file;if(!file||!['audio','pdf'].includes(kind)||kind==='pdf'&&(file.mimetype!=='application/pdf'||file.size>25*1024*1024)||kind==='audio'&&!file.mimetype.startsWith('audio/'))throw fail(400,'نوع الملف غير مدعوم أو حجمه أكبر من المسموح.');await query('INSERT INTO media(id,lecture_id,kind,mime,content) VALUES($1,$2,$3,$4,$5) ON CONFLICT(lecture_id,kind) DO UPDATE SET mime=$4,content=$5',[id(),req.params.id,kind,file.mimetype,file.buffer]);res.json({ok:true}); }));
-app.get('/api/lectures/:id/media/:kind',requireUser,wrap(async(req,res)=>{ if(!['audio','pdf'].includes(req.params.kind))throw fail(404,'نوع الملف غير موجود.'); const {rows:items}=await query('SELECT id,owner_id,channel_id FROM lectures WHERE id=$1',[req.params.id]);if(!items.length)throw fail(404,'المحاضرة غير موجودة.');await authorizeLectureRead(req,items[0]);const {rows}=await query('SELECT mime,content FROM media WHERE lecture_id=$1 AND kind=$2',[req.params.id,req.params.kind]);if(!rows.length)throw fail(404,'الملف غير موجود.');res.type(rows[0].mime);res.set('Cache-Control','private, no-store');res.set('Content-Disposition',`inline; filename="lecture-${req.params.id}.${req.params.kind==='pdf'?'pdf':'audio'}"`);sendMedia(req,res,rows[0].content); }));
+app.post('/api/lectures/:id/media/:kind',requireUser,wrap(async(req,res,next)=>{ await owner(req,'lectures',req.params.id);next(); }),lectureUpload.single('file'),wrap(async(req,res)=>{
+ const {kind,id:lectureId}=req.params, file=req.file;
+ if(!file||!file.size||!['audio','pdf'].includes(kind)||kind==='pdf'&&(file.mimetype!=='application/pdf'||file.size>25*1024*1024)||kind==='audio'&&!/^audio\/[a-z0-9.+_-]+$/i.test(file.mimetype)) throw fail(400,'نوع الملف غير مدعوم أو حجمه أكبر من المسموح.');
+ const useBucket = kind === 'audio' && (audioStore || process.env.NODE_ENV === 'production');
+ if (useBucket && !audioStore) throw fail(503, 'مخزن التسجيلات غير متاح حاليًا. حاول مرة أخرى لاحقًا.');
+ let objectKey = null;
+ if (useBucket) {
+  try { objectKey = await audioStore.put(lectureId, file); }
+  catch (error) {
+    console.warn('Lecture audio upload failed:', error.name, error.$metadata?.httpStatusCode);
+    throw fail(503, 'تعذّر حفظ التسجيل الصوتي. حاول مرة أخرى لاحقًا.');
+  }
+ }
+ try {
+  await query('INSERT INTO media(id,lecture_id,kind,mime,content,object_key) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(lecture_id,kind) DO UPDATE SET mime=$4,content=$5,object_key=$6',[id(),lectureId,kind,file.mimetype,objectKey ? Buffer.alloc(0) : file.buffer,objectKey]);
+ } catch (error) {
+  // Queue unreferenced uploads without deleting a file if the commit outcome is unknown.
+  if (objectKey) {
+    try { await query('INSERT INTO lecture_audio_cleanup(object_key) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM media WHERE object_key=$1) ON CONFLICT DO NOTHING',[objectKey]); }
+    catch { console.warn('Lecture audio cleanup could not be queued'); }
+  }
+  throw error;
+ }
+ res.json({ok:true});
+}));
+app.get('/api/lectures/:id/media/:kind',requireUser,wrap(async(req,res)=>{
+ if(!['audio','pdf'].includes(req.params.kind)) throw fail(404,'نوع الملف غير موجود.');
+ const {rows:items}=await query('SELECT id,owner_id,channel_id FROM lectures WHERE id=$1',[req.params.id]);
+ if(!items.length) throw fail(404,'المحاضرة غير موجودة.');
+ await authorizeLectureRead(req,items[0]);
+ const {rows}=await query('SELECT mime,content,object_key FROM media WHERE lecture_id=$1 AND kind=$2',[req.params.id,req.params.kind]);
+ const media=rows[0];
+ if(!media) throw fail(404,'الملف غير موجود.');
+ res.set('Cache-Control','private, no-store');
+ if (media.object_key) {
+  if (!audioStore) throw fail(503, 'مخزن التسجيلات غير متاح حاليًا.');
+  return res.redirect(307, await audioStore.playbackUrl(media.object_key, req.method));
+ }
+ res.type(media.mime);
+ res.set('Content-Disposition',`inline; filename="lecture-${req.params.id}.${req.params.kind==='pdf'?'pdf':'audio'}"`);
+ sendMedia(req,res,media.content);
+}));
 installLectureStudyRoutes(app, { query, requireUser, wrap, fail, authorizeLectureRead, representativeCanManage, teaches });
 app.use('/api/questions',createQuestionsRouter({query,id,requireUser,fail,pushStudent}));
 app.use('/api',(req,res)=>res.status(404).json({error:'الطلب غير موجود.'}));
@@ -373,5 +432,21 @@ app.use(express.static(dist,{index:false}));
 app.use((req,res)=>res.sendFile(path.join(dist,'index.html')));
 app.use((err,req,res,next)=>{ if(err.code==='LIMIT_FILE_SIZE')return res.status(413).json({error:'الملف أكبر من الحجم المسموح لهذه العملية.'}); if(err.name==='MulterError')return res.status(400).json({error:'عدد الملفات أو بيانات الرفع غير صالحة.'}); if(err.code==='23503'||err.code==='22P02')return res.status(400).json({error:'بيانات الطلب غير صالحة.'});if(err.status)return res.status(err.status).json({error:err.message});console.error(err);res.status(500).json({error:'حدث خطأ في الخادم.'}); });
 await init();
-startLectureStudyWorker(query);
+startLectureStudyWorker(query, audioStore);
+if (audioStore) {
+ const cleanAudio = async () => {
+  try {
+   const { rows } = await query('SELECT object_key FROM lecture_audio_cleanup WHERE available_at <= now() ORDER BY available_at LIMIT 20');
+   for (const {object_key} of rows) {
+    try {
+     await audioStore.remove(object_key);
+     await query('DELETE FROM lecture_audio_cleanup WHERE object_key=$1', [object_key]);
+    } catch (error) { console.warn('Lecture audio cleanup failed:', error.name); }
+   }
+  } catch (error) { console.warn('Lecture audio cleanup lookup failed:', error.name); }
+ };
+ const runAudioCleanup = () => { void cleanAudio().finally(() => setTimeout(runAudioCleanup, 15 * 60_000).unref()); };
+ runAudioCleanup();
+ audioStore.check().then(() => console.info('Lecture audio bucket reachable')).catch(error => console.warn('Lecture audio bucket check failed:', error.name, error.$metadata?.httpStatusCode));
+} else if (process.env.NODE_ENV === 'production') console.warn('Lecture audio bucket configuration is missing');
 app.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('School server listening'));
