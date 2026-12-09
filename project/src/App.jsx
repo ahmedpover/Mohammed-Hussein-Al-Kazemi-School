@@ -244,7 +244,7 @@ export default function App() {
               {!subject && page === 'subjects' && <SubjectGrid lectures={lectures} onSubject={setSubject} />}
               {(subject || page === 'lectures') && <LectureList lectures={matches.filter(l => !subject || subjectKey(l) === subject)} role={role} query={query} onQuery={setQuery} onOpen={openLecture} onDelete={deleteLecture} onEdit={lecture => { setEditing(lecture); setShowCreate(true); }} />}
             </>}
-            {(page === 'favorites' || page === 'history') && <LectureList lectures={(page === 'favorites' ? lectures.filter(l => favorites.includes(l.id)) : history.map(id => lectures.find(l => l.id === id)).filter(Boolean)).filter(l => !query || l.title.includes(query))} role={role} query={query} onQuery={setQuery} onOpen={openLecture} emptyText={page === 'favorites' ? 'ما أضفت محاضرات إلى المفضلة بعد.' : 'ما فتحت أي محاضرة بعد.'} />}
+            {(page === 'favorites' || page === 'history') && <LectureList lectures={(page === 'favorites' ? lectures.filter(l => favorites.includes(l.id)) : history.map(id => lectures.find(l => l.id === id)).filter(Boolean)).filter(l => !query || l.title.includes(query))} role={role} query={query} onQuery={setQuery} onOpen={openLecture} emptyText={page === 'favorites' ? 'لم تُضِف أي محاضرة إلى المفضلة بعد.' : 'لم تفتح أي محاضرة بعد.'} />}
             {page === 'notifications' && <div className="section-block"><div className="section-head"><div><h3>آخر الإشعارات</h3><p>التنبيهات المنشورة ضمن المعاينة</p></div>{role === 'teacher' && <button className="outline-button" onClick={() => setNoticeForm(true)}><Plus size={17} /> إضافة إشعار</button>}</div>{announcements.length ? <div className="announcement-list">{announcements.map(a => <article className="announcement" key={a.id}><div className="round-icon mint"><Bell size={20} /></div><div><h4>{a.title}</h4><p>{a.body}</p><small>{a.date}</small></div></article>)}</div> : <Empty icon={Bell} text="لا توجد إشعارات منشورة حاليًا." />}</div>}
           </>}
           <footer className="site-footer">{SCHOOL} <span>·</span> نسخة معاينة محلية</footer>
@@ -259,7 +259,7 @@ export default function App() {
 
 function Brand() { return <div className="brand"><div className="brand-icon"><BookOpen size={22} strokeWidth={1.65} /></div><div><strong>مدرسة الشيخ محمد حسين</strong><span>الكاظمي</span></div></div>; }
 function Empty({ icon: Icon, text }) { return <div className="empty"><div className="empty-icon"><Icon size={26} strokeWidth={1.5} /></div><p>{text}</p></div>; }
-function SubjectGrid({ lectures, onSubject }) { const subjects = [...new Map(lectures.map(lecture => [subjectKey(lecture), { subject: subjectName(lecture.subject), book: lecture.book || '', key: subjectKey(lecture) }])).values()]; return subjects.length ? <div className="subject-grid">{subjects.map(item => <button className="subject-card" key={item.key} onClick={() => onSubject(item.key)}><div className="subject-icon mint"><BookOpen size={26} strokeWidth={1.6} /></div><h3>{item.subject}</h3><p>{item.book || 'لم يُذكر الكتاب'}</p><div className="subject-bottom"><span>{lectures.filter(l => subjectKey(l) === item.key).length} محاضرات</span><ArrowLeft size={18} /></div></button>)}</div> : <Empty icon={BookOpen} text="لا توجد مواد بعد. تظهر هنا مواد المحاضرات التي يضيفها الأستاذ." />; }
+function SubjectGrid({ lectures, onSubject }) { const subjects = [...new Map(lectures.map(lecture => [subjectKey(lecture), { subject: subjectName(lecture.subject), book: lecture.book || '', key: subjectKey(lecture) }])).values()]; return subjects.length ? <div className="subject-grid">{subjects.map(item => <button className="subject-card" key={item.key} onClick={() => onSubject(item.key)}><div className="subject-icon mint"><BookOpen size={26} strokeWidth={1.6} /></div><h3>{item.subject}</h3><p>{item.book || 'لم يُذكر الكتاب'}</p><div className="subject-bottom"><span>عدد المحاضرات: {lectures.filter(l => subjectKey(l) === item.key).length}</span><ArrowLeft size={18} /></div></button>)}</div> : <Empty icon={BookOpen} text="لا توجد مواد بعد. تظهر هنا مواد المحاضرات التي يضيفها الأستاذ." />; }
 function StudentHome({ lectures, onSubject, onOpen, onAll, onChannels, history, onFavorites }) {
   const last = history.map(id => lectures.find(l => l.id === id)).find(Boolean);
   return <>
@@ -272,7 +272,7 @@ function StudentHome({ lectures, onSubject, onOpen, onAll, onChannels, history, 
   </>;
 }
 function TeacherHome({ lectures, onCreate, onOpen, onNotifications, onChannels }) { return <>
-  <div className="welcome-banner teacher-banner"><div><span className="welcome-kicker">مساحة الأستاذ</span><h3>جهّز محاضرات موادك</h3><p>أضف محاضرة، وارفق التسجيل أو ملف الـPDF من هنا.</p><button onClick={onCreate}>إضافة محاضرة <Plus size={17} /></button></div><div className="arch-motif" aria-hidden="true"><GraduationCap size={48} strokeWidth={1.1} /></div></div>
+  <div className="welcome-banner teacher-banner"><div><span className="welcome-kicker">مساحة الأستاذ</span><h3>جهّز محاضرات موادك</h3><p>أضف محاضرة، وارفق التسجيل أو ملف بصيغة PDF من هنا.</p><button onClick={onCreate}>إضافة محاضرة <Plus size={17} /></button></div><div className="arch-motif" aria-hidden="true"><GraduationCap size={48} strokeWidth={1.1} /></div></div>
   <div className="stat-grid"><div className="stat-card"><div className="round-icon mint"><Headphones size={21} /></div><span>المحاضرات المعروضة</span><strong>{lectures.length}</strong></div><button className="stat-card action-stat" onClick={onNotifications}><div className="round-icon gold"><Bell size={21} /></div><span>الإشعارات</span><strong>إدارة الإشعارات <ArrowLeft size={16} /></strong></button></div>
   <button className="channel-home-link" onClick={onChannels}><div className="round-icon gold"><MessagesSquare size={21} /></div><span><strong>قنوات المواد</strong><small>أنشئ قناة للمادة وانشر تعليماتك وصورك</small></span><ArrowLeft size={19} /></button>
   <div className="section-head extra-section"><div><h3>المحاضرات</h3><p>آخر ما يظهر في المعاينة</p></div></div>
@@ -296,7 +296,7 @@ function LectureRow({ lecture, onOpen, onDelete, onEdit }) {
 function LectureList({ lectures, role, query, onQuery, onOpen, onDelete, onEdit, emptyText }) {
   return <section className="section-block list-block">
     <div className="section-head">
-      <div><h3>قائمة المحاضرات</h3><p>{lectures.length} محاضرات</p></div>
+      <div><h3>قائمة المحاضرات</h3><p>عدد المحاضرات: {lectures.length}</p></div>
       <label className="search-box"><Search size={18} /><input value={query} onChange={e => onQuery(e.target.value)} placeholder="ابحث عن محاضرة" aria-label="ابحث عن محاضرة" /></label>
     </div>
     {lectures.length ? <div className="lecture-stack">{lectures.map(l => <LectureRow key={l.id} lecture={l} onOpen={() => onOpen(l)} onDelete={role === 'teacher' && onDelete ? () => onDelete(l.id) : null} onEdit={role === 'teacher' ? onEdit : null} />)}</div>
@@ -334,7 +334,7 @@ function LectureDetail({ lecture, note, onNote, favorite, onFavorite, role, flas
         <div className="detail-meta"><span><Clock3 size={16} />{lecture.date}</span>{lecture.sample && <span className="sample-tag">محتوى توضيحي</span>}</div>
       </div>
       <section className="player-card">
-        <div className="section-head"><div><h3>التسجيل الصوتي</h3><p>استمع للمحاضرة وتابع من حيث توقفت</p></div><div className="round-icon mint"><Headphones size={21} /></div></div>
+        <div className="section-head"><div><h3>التسجيل الصوتي</h3><p>استمع إلى المحاضرة وتابع من حيث توقفت</p></div><div className="round-icon mint"><Headphones size={21} /></div></div>
         {lecture.audioUrl && !audioError ? <div className="audio-box">
           <audio controls src={lecture.audioUrl} preload="metadata" onError={() => setAudioError(true)}
             onTimeUpdate={e => { const t = e.currentTarget.currentTime; setPosition(t); writeLocal(resumeKey, String(t)); }}
@@ -349,7 +349,7 @@ function LectureDetail({ lecture, note, onNote, favorite, onFavorite, role, flas
         <textarea ref={noteInput} value={note} onChange={e => {
           onNote(e.target.value); setSaved(false); clearTimeout(noteTimer.current);
           noteTimer.current = setTimeout(() => setSaved(true), 600);
-        }} placeholder="اكتب أفكارك، النقاط المهمة، أو أسئلة تريد الرجوع لها..." aria-label="ملاحظاتي على المحاضرة" />
+        }} placeholder="اكتب أفكارك، النقاط المهمة، أو أسئلة تريد الرجوع إليها…" aria-label="ملاحظاتي على المحاضرة" />
         <div className="notes-status">{saved ? <><Check size={15} /> حُفظت في هذا المتصفح</> : 'تُحفظ الملاحظات محليًا في هذا المتصفح'}</div>
       </section>}
     </div>
@@ -384,7 +384,7 @@ function CreateLecture({ initial, onClose, onSave }) {
         description: description.trim(), date: initial?.date || new Intl.DateTimeFormat('ar-IQ', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()),
         audioFile: audio, pdfFile: pdf, sample: false,
       });
-    } catch { setError('تعذر حفظ المحاضرة. جرّب مرة ثانية.'); setSaving(false); }
+    } catch { setError('تعذّر حفظ المحاضرة. حاول مرة أخرى.'); setSaving(false); }
   };
   return <div className="modal-backdrop" onClick={onClose}>
     <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={e => e.stopPropagation()}>

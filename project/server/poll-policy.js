@@ -13,7 +13,7 @@ export function validatePoll(input) {
   }
   const normalized = options.map(option => option.trim());
   if (new Set(normalized.map(option => option.toLocaleLowerCase())).size !== normalized.length) {
-    throw new Error('لا يمكن تكرار نفس الخيار في الاستفتاء.');
+    throw new Error('لا يجوز تكرار الخيار نفسه في الاستفتاء.');
   }
   return { question, options: normalized };
 }

@@ -155,13 +155,13 @@ export function createQuestionsRouter({query,id,requireUser,fail,pushStudent}) {
   router.post('/:id/answers',upload.fields([{name:'image',maxCount:1},{name:'audio',maxCount:1}]),wrapped(async(req,res)=>{
     const q=await getQuestion(req.params.id);
     if (!canAnswerQuestion(req.actor.role,req.actor.id,q))
-      throw fail(403,'لا تملك صلاحية الإجابة على هذا السؤال.');
+      throw fail(403,'ليست لديك صلاحية الإجابة عن هذا السؤال.');
     const body=trim(req.body?.body),visibility=req.body?.visibility;
     const image=req.files?.image?.[0],audio=req.files?.audio?.[0];
     if (!['private','public'].includes(visibility))throw fail(400,'اختر خصوصية الإجابة.');
-    if (body.length>8000 || (!body&&!image&&!audio))throw fail(400,'اكتب الإجابة أو أرفق صورة أو بصمة صوتية.');
+    if (body.length>8000 || (!body&&!image&&!audio))throw fail(400,'اكتب الإجابة أو أرفق صورة أو تسجيلًا صوتيًا.');
     if (image && !validImage(image))throw fail(400,'الصورة غير صالحة؛ المسموح JPG أو PNG أو WebP بحد ٥ ميغابايت.');
-    if (audio && !validAudio(audio))throw fail(400,'البصمة غير صالحة أو حجمها أكثر من ١٢ ميغابايت.');
+    if (audio && !validAudio(audio))throw fail(400,'التسجيل الصوتي غير صالح أو يتجاوز حجمه ١٢ ميغابايت.');
     const answerId=id();
     await query(`INSERT INTO question_answers(id,question_id,author_id,author_name,visibility,body,image,image_type,audio,audio_type)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,

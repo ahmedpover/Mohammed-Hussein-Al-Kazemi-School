@@ -55,7 +55,7 @@ export default function Questions({role,userId}) {
   const tabs=studentRole(role)?[['mine','أسئلتي'],['published','الأسئلة العامة']]:role==='teacher'?[['direct','موجّهة إليّ'],['general','أسئلة عامة'],['published','المكتبة المنشورة']]:[['all','جميع الأسئلة'],['general','الموجّهة للجميع'],['direct','الموجّهة للأساتذة'],['published','المنشورة']];
   return <section className="qa-shell" dir="rtl">
     <div className="qa-head">
-      <div><span className="qa-eyebrow">المدرسة / التواصل العلمي</span><h3>الأسئلة والأجوبة</h3><p>{studentRole(role)?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، كتابةً أو بصورة أو بصمة صوتية.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
+      <div><span className="qa-eyebrow">المدرسة / التواصل العلمي</span><h3>الأسئلة والأجوبة</h3><p>{studentRole(role)?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، بنصّ أو صورة أو تسجيل صوتي.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
       {studentRole(role)&&<button type="button" className="primary-button qa-create" onClick={()=>{setSelected(null);setCreating(true);setNotice('');setError('');}}><Plus size={18}/> سؤال جديد</button>}
     </div>
     {notice&&<div role="status" className="qa-banner qa-success"><Check size={19}/>{notice}<button type="button" onClick={()=>setNotice('')} aria-label="إخفاء التنبيه"><X size={17}/></button></div>}
@@ -75,7 +75,7 @@ export default function Questions({role,userId}) {
         {loading?<p className="qa-empty">جارٍ تحميل الأسئلة…</p>:busy?<p className="qa-empty">جارٍ فتح السؤال…</p>:shown.length?<div className="qa-items">{shown.map(q=><button type="button" className="qa-item" onClick={()=>openQuestion(q)} key={q.id}>
           <div className="qa-item-heading"><span className="qa-topic">{q.topic}</span><span className={`qa-status ${q.published?'published':'pending'}`}>{q.published?'إجابة عامة منشورة':q.answerCount?'توجد إجابة خاصة':'بانتظار النشر'}</span></div>
           <strong>{q.title}</strong><p>{short(q.body)}</p><div className="qa-item-footer"><span>{q.audience==='all'?<><Users size={14}/> إلى جميع الأساتذة والإدارة</>:<><UserRound size={14}/> إلى {q.teacherName||'أستاذ محدد'}</>}</span><span>{prettyDate(q.createdAt)}</span></div>
-        </button>)}</div>:<div className="qa-empty"><BookOpen size={28}/><p>ماكو أسئلة ضمن هذا القسم حالياً.</p></div>}
+        </button>)}</div>:<div className="qa-empty"><BookOpen size={28}/><p>لا توجد أسئلة في هذا القسم حاليًا.</p></div>}
       </div>
     </>}
   </section>;
@@ -111,8 +111,8 @@ function QuestionDetail({question,answers,role,userId,onBack,onReply,onRefresh})
       <div className="qa-reply-head"><div className="qa-avatar">{a.authorName?.[0]||'أ'}</div><div><strong>{a.authorName}</strong><small>{prettyDate(a.createdAt)}</small></div><span className={`qa-status ${a.visibility==='public'?'published':'private'}`}>{a.visibility==='public'?<><Globe2 size={14}/> عامة</>:<><LockKeyhole size={14}/> خاصة</>}</span></div>
       {a.body&&<p className="qa-reply-text">{a.body}</p>}
       {a.imageUrl&&<a href={a.imageUrl} target="_blank" rel="noreferrer" title="فتح صورة الإجابة"><img className="qa-reply-image" src={a.imageUrl} loading="lazy" alt="الصورة المرفقة بإجابة الأستاذ" /></a>}
-      {a.audioUrl&&<div className="qa-reply-audio"><Volume2 size={17}/><audio controls preload="none" src={a.audioUrl}>متصفحك لا يدعم الاستماع إلى البصمة.</audio></div>}
-    </article>)}</div>:<div className="qa-empty"><Clock3 size={26}/><p>ماكو إجابات متاحة بعد.</p></div>}
+      {a.audioUrl&&<div className="qa-reply-audio"><Volume2 size={17}/><audio controls preload="none" src={a.audioUrl}>متصفحك لا يدعم تشغيل التسجيل.</audio></div>}
+    </article>)}</div>:<div className="qa-empty"><Clock3 size={26}/><p>لا توجد إجابات متاحة بعد.</p></div>}
     {question.canAnswer&&<AnswerComposer key={question.id} onSubmit={onReply} question={question}/>}
     {studentRole(role)&&<div className="qa-privacy-note"><LockKeyhole size={18}/><p>الإجابة الخاصة يشوفها صاحب السؤال والأستاذ الذي كتبها والإدارة فقط. أما الإجابات العامة فتظهر لجميع الطلاب.</p></div>}
   </div>;
@@ -128,7 +128,7 @@ function AnswerComposer({question,onSubmit}) {
   useEffect(()=>()=>{if(recorder.current){recorder.current.onstop=null;recorder.current.ondataavailable=null;if(recorder.current.state!=='inactive')recorder.current.stop();recorder.current.stream?.getTracks().forEach(track=>track.stop());}},[]);
   const start=async()=>{
     setError('');setAudio(null);
-    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return setError('التسجيل من المتصفح غير مدعوم على هذا الجهاز؛ تگدر ترفع ملفاً صوتياً جاهزاً.');
+    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return setError('التسجيل من المتصفح غير مدعوم على هذا الجهاز؛ يمكنك تحميل ملف صوتي من جهازك.');
     let stream;
     try {
       stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -137,33 +137,33 @@ function AnswerComposer({question,onSubmit}) {
       recorder.current=instance;chunks.current=[];
       instance.ondataavailable=e=>{if(e.data?.size)chunks.current.push(e.data)};
       instance.onstop=()=>{stream.getTracks().forEach(t=>t.stop());setRecording(false);const type=instance.mimeType?.split(';')[0]||'audio/webm';const data=new Blob(chunks.current,{type});
-        if(data.size>12*1024*1024){setError('البصمة أكبر من ١٢ ميغابايت؛ سجّل بصمة أقصر.');setAudio(null);}else if(data.size){setAudio(data);}else{setError('لم يُسجّل أي صوت.');}};
-      instance.onerror=()=>setError('تعذر تسجيل البصمة.');
+        if(data.size>12*1024*1024){setError('حجم التسجيل يتجاوز ١٢ ميغابايت. سجّل مقطعًا أقصر.');setAudio(null);}else if(data.size){setAudio(data);}else{setError('لم يُسجّل أي صوت.');}};
+      instance.onerror=()=>setError('تعذّر تسجيل الصوت.');
       instance.start(300);setRecording(true);
-    }catch(e){stream?.getTracks().forEach(t=>t.stop());setError(e?.name==='NotAllowedError'?'اسمح للمتصفح باستخدام الميكروفون.':'تعذر فتح الميكروفون، جرّب رفع ملف صوتي جاهز.');}
+    }catch(e){stream?.getTracks().forEach(t=>t.stop());setError(e?.name==='NotAllowedError'?'اسمح للمتصفح باستخدام الميكروفون.':'تعذر فتح الميكروفون، حاول إرفاق ملف صوتي من جهازك.');}
   };
   const stop=()=>{if(recorder.current?.state==='recording')recorder.current.stop();};
-  const submit=async e=>{e.preventDefault();if(recording)return setError('أوقف التسجيل واستمع إليه قبل النشر.');if(!text.trim()&&!image&&!audio)return setError('أضف كتابة أو صورة أو بصمة صوتية.');
+  const submit=async e=>{e.preventDefault();if(recording)return setError('أوقف التسجيل واستمع إليه قبل النشر.');if(!text.trim()&&!image&&!audio)return setError('اكتب إجابة أو أرفق صورة أو تسجيلًا صوتيًا.');
     setError('');setBusy(true);
     try {const body=new FormData();body.set('body',text.trim());body.set('visibility',visibility);if(image)body.set('image',image,image.name);if(audio)body.set('audio',audio,audio.name||`voice.${audio.type.includes('mp4')?'m4a':audio.type.includes('ogg')?'ogg':'webm'}`);
       await onSubmit(body);setText('');setImage(null);setAudio(null);setVisibility('private');}
     catch(err){setError(err.message);}finally{setBusy(false);}
   };
-  return <section className="qa-panel qa-composer"><div className="qa-panel-head"><h4>إضافة إجابة</h4><span className="qa-subtitle">يمكن إضافة عدة إجابات لنفس السؤال</span></div><form className="qa-form" onSubmit={submit}>
-    <label>الإجابة المكتوبة <small>اختيارية إذا أرفقت صورة أو بصمة</small><textarea value={text} onChange={e=>setText(e.target.value)} rows={5} maxLength={8000} placeholder="اكتب شرحك للطالب هنا…" /></label>
+  return <section className="qa-panel qa-composer"><div className="qa-panel-head"><h4>إضافة إجابة</h4><span className="qa-subtitle">يمكن إضافة عدة إجابات عن السؤال نفسه</span></div><form className="qa-form" onSubmit={submit}>
+    <label>الإجابة المكتوبة <small>اختيارية إذا أرفقت صورة أو تسجيلًا صوتيًا</small><textarea value={text} onChange={e=>setText(e.target.value)} rows={5} maxLength={8000} placeholder="اكتب شرحك للطالب هنا…" /></label>
     <div className="qa-attachments">
-      <label className="qa-upload"><ImagePlus size={20}/><span>{image?image.name:'إضافة صورة إلى نفس الإجابة'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;if(file&&!['image/jpeg','image/png','image/webp'].includes(file.type)){setError('اختر صورة بصيغة JPG أو PNG أو WebP.');e.target.value='';return;}if(file&&file.size>5*1024*1024){setError('الصورة يجب ألا تتجاوز ٥ ميغابايت.');e.target.value='';return;}setError('');setImage(file);}}/></label>
+      <label className="qa-upload"><ImagePlus size={20}/><span>{image?image.name:'إرفاق صورة بالإجابة'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0]||null;if(file&&!['image/jpeg','image/png','image/webp'].includes(file.type)){setError('اختر صورة بصيغة JPG أو PNG أو WebP.');e.target.value='';return;}if(file&&file.size>5*1024*1024){setError('يجب ألا يتجاوز حجم الصورة ٥ ميغابايت.');e.target.value='';return;}setError('');setImage(file);}}/></label>
       {image&&<button type="button" className="qa-clear" onClick={()=>setImage(null)}><Trash2 size={15}/> حذف الصورة</button>}
     </div>
     {imagePreview&&<img className="qa-upload-preview" src={imagePreview} alt="معاينة الصورة قبل إرسالها"/>}
-    <div className="qa-recorder"><div className="qa-record-head"><AudioLines size={20}/><strong>بصمة صوتية (اختيارية)</strong></div>
+    <div className="qa-recorder"><div className="qa-record-head"><AudioLines size={20}/><strong>تسجيل صوتي (اختياري)</strong></div>
       {recording?<div className="qa-record-controls"><span className="qa-recording-dot">جارٍ التسجيل…</span><button className="secondary-button" type="button" onClick={stop}><Square size={15}/> إيقاف التسجيل</button></div>:
-      <div className="qa-record-controls"><button type="button" className="secondary-button" disabled={busy} onClick={start}><Mic size={17}/>{audio?'إعادة تسجيل البصمة':'تسجيل بصمة'}</button><label className="qa-audio-upload">أو اختر بصمة جاهزة <input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size>12*1024*1024){setError('الصوت يجب ألا يتجاوز ١٢ ميغابايت.');e.target.value='';return;}setAudio(file||null);}}/></label></div>}
-      {preview&&<div className="qa-preview-audio"><p><Volume2 size={16}/> استمع للبصمة قبل نشرها؛ لن تُرسل تلقائياً.</p><audio controls src={preview}/><button className="qa-clear" type="button" onClick={()=>setAudio(null)}><Trash2 size={15}/> حذف البصمة</button></div>}
-      {!preview&&<small>بعد إيقاف التسجيل راح يظهر مشغّل للاستماع، وتگدر تحذفه أو تعيد تسجيله.</small>}
+      <div className="qa-record-controls"><button type="button" className="secondary-button" disabled={busy} onClick={start}><Mic size={17}/>{audio?'إعادة التسجيل':'بدء التسجيل'}</button><label className="qa-audio-upload">أو اختر ملفًا صوتيًا <input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file&&file.size>12*1024*1024){setError('يجب ألا يتجاوز حجم الملف الصوتي ١٢ ميغابايت.');e.target.value='';return;}setAudio(file||null);}}/></label></div>}
+      {preview&&<div className="qa-preview-audio"><p><Volume2 size={16}/> يمكنك الاستماع إلى التسجيل قبل إرساله. لن يُرسَل تلقائيًا.</p><audio controls src={preview}/><button className="qa-clear" type="button" onClick={()=>setAudio(null)}><Trash2 size={15}/> حذف التسجيل</button></div>}
+      {!preview&&<small>بعد إيقاف التسجيل، يمكنك الاستماع إليه أو حذفه أو إعادة تسجيله.</small>}
     </div>
-    <fieldset className="qa-choices qa-visibility"><legend>من يستطيع مشاهدة الإجابة بعد النشر؟</legend><label className={visibility==='private'?'qa-selected':''}><input type="radio" name="qa-answer-visibility" checked={visibility==='private'} onChange={()=>setVisibility('private')}/><LockKeyhole size={18}/><span><strong>إجابة خاصة</strong><small>الطالب صاحب السؤال والأستاذ صاحب الإجابة والإدارة فقط</small></span></label><label className={visibility==='public'?'qa-selected':''}><input type="radio" name="qa-answer-visibility" checked={visibility==='public'} onChange={()=>setVisibility('public')}/><Globe2 size={18}/><span><strong>إجابة عامة</strong><small>تنشر السؤال وإجابتك في المكتبة العامة لجميع الطلبة</small></span></label></fieldset>
-    {visibility==='public'&&<div className="qa-privacy-note"><Globe2 size={20}/><p>تنبيه: اختيار «عامة» سينشر نص السؤال والعنوان وإجابتك لجميع الطلاب، بدون إظهار اسم الطالب.</p></div>}
+    <fieldset className="qa-choices qa-visibility"><legend>من يستطيع مشاهدة الإجابة بعد النشر؟</legend><label className={visibility==='private'?'qa-selected':''}><input type="radio" name="qa-answer-visibility" checked={visibility==='private'} onChange={()=>setVisibility('private')}/><LockKeyhole size={18}/><span><strong>إجابة خاصة</strong><small>الطالب صاحب السؤال والأستاذ صاحب الإجابة والإدارة فقط</small></span></label><label className={visibility==='public'?'qa-selected':''}><input type="radio" name="qa-answer-visibility" checked={visibility==='public'} onChange={()=>setVisibility('public')}/><Globe2 size={18}/><span><strong>إجابة عامة</strong><small>تنشر السؤال وإجابتك في المكتبة العامة لجميع الطلاب</small></span></label></fieldset>
+    {visibility==='public'&&<div className="qa-privacy-note"><Globe2 size={20}/><p>تنبيه: اختيار «عامة» سينشر نص السؤال والعنوان وإجابتك لجميع الطلاب، من دون إظهار اسم الطالب.</p></div>}
     {error&&<p role="alert" className="form-error">{error}</p>}
     <button type="submit" className="primary-button qa-send" disabled={busy||recording||(!text.trim()&&!image&&!audio)}><Send size={17}/>{busy?'جارٍ نشر الإجابة…':visibility==='public'?'نشر الإجابة للجميع':'إرسال إجابة خاصة'}</button>
     </form></section>;
