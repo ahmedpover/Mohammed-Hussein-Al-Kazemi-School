@@ -29,3 +29,6 @@ export const loadGroupStudents=id=>api(`/admin/student-groups/${id}/students`);
 export const addStudentsToGroup=(id,studentIds)=>json(`/admin/student-groups/${id}/members`,'POST',{studentIds});
 export const removeStudentFromGroup=(groupId,studentId)=>api(`/admin/student-groups/${groupId}/members/${studentId}`,{method:'DELETE'});
 export const deleteStudentGroup=id=>api(`/admin/student-groups/${id}`,{method:'DELETE'});
+
+export const addChannelMembers = (channelId, studentIds) => json(`/channels/${channelId}/members`, 'POST', { studentIds });
+export const removeChannelMember = (channelId, studentId) => api(`/channels/${channelId}/members/${studentId}`, { method: 'DELETE' });
