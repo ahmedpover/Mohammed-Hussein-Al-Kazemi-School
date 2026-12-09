@@ -2,7 +2,8 @@ import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
-import { api, json } from './api.js';
+import { api } from './api.js';
+import { addChannelMembers, removeChannelMember } from './cloudData.js';
 
 function matches(student, search) {
   const term = search.trim().toLowerCase();
@@ -82,7 +83,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
   function addSelected(event) {
     event.preventDefault();
     void change(async () => {
-      const result = await json(path, 'POST', { studentIds: selected });
+      const result = await addChannelMembers(channel.id, selected);
       setSelected([]);
       return result;
     }, ({ added }) => added ? `تمت إضافة ${added} من الطلاب إلى القناة.` : 'الحسابات المختارة منضمّة إلى القناة.', () => {
@@ -93,7 +94,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
   async function remove(student) {
     if (!await dialogs.confirm(`إزالة «${student.name}» من القناة؟`, { title: 'إزالة الطالب', action: 'إزالة', danger: true })) return;
     void change(
-      () => api(`${path}/${student.id}`, { method: 'DELETE' }),
+      () => removeChannelMember(channel.id, student.id),
       () => 'تمت إزالة الطالب من القناة.',
     );
   }
