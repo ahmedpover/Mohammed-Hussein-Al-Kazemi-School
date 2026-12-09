@@ -160,7 +160,7 @@ app.post('/api/auth/login',wrap(async(req,res)=>{
  const password=req.body?.password;
  const account=typeof password==='string' && password.length>0 && password.length<=128
    ? await findLoginAccount(query,req.body) : null;
- if(!account || !(await verify(password,account.password_hash))) throw fail(401,'بيانات الدخول أو كلمة المرور غير صحيحة.');
+ if(!account || !(await verify(password,account.password_hash))) throw fail(401,'تحقّق من بيانات تسجيل الدخول وكلمة المرور.');
  if(account.role==='representative'){
    const {rows:invite}=await query('SELECT active FROM representative_invites WHERE email=$1',[account.email]);
    if(!invite[0]?.active)throw fail(403,'حساب الممثل غير مفعّل، راجع الإدارة.');
@@ -340,7 +340,7 @@ app.post('/api/channels/:id/join',requireUser,wrap(async(req,res)=>{ const {rowC
 app.delete('/api/channels/:id/join',requireUser,wrap(async(req,res)=>{ await query('DELETE FROM memberships WHERE user_id=$1 AND channel_id=$2',[req.actor.id,req.params.id]); res.json({ok:true}); }));
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1}});
 const lectureUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:100*1024*1024,files:1}});
-app.post('/api/channels/:id/posts',requireUser,upload.single('image'),wrap(async(req,res)=>{ if(!(await representativeCanManage(req,req.params.id)))await owner(req,'channels',req.params.id); const body=clean(req.body.text,3000),file=req.file; if(body.length>3000 || (!body&&!file) || (file && (!['image/png','image/jpeg','image/webp'].includes(file.mimetype)||file.size>5*1024*1024))) throw fail(400,'المنشور أو الصورة غير صالحة.'); await query('INSERT INTO posts(id,channel_id,owner_id,text,image,image_type) VALUES($1,$2,$3,$4,$5,$6)',[id(),req.params.id,req.actor.id,body,file?.buffer||null,file?.mimetype||null]); pushChannel(req.params.id,{title:'منشور جديد في قناة',body:body.slice(0,150)||'نشر الأستاذ صورة جديدة في القناة',url:'/?page=channels'});res.status(201).json({ok:true}); }));
+app.post('/api/channels/:id/posts',requireUser,upload.single('image'),wrap(async(req,res)=>{ if(!(await representativeCanManage(req,req.params.id)))await owner(req,'channels',req.params.id); const body=clean(req.body.text,3000),file=req.file; if(body.length>3000 || (!body&&!file) || (file && (!['image/png','image/jpeg','image/webp'].includes(file.mimetype)||file.size>5*1024*1024))) throw fail(400,'تحقّق من محتوى المنشور والصورة المرفقة.'); await query('INSERT INTO posts(id,channel_id,owner_id,text,image,image_type) VALUES($1,$2,$3,$4,$5,$6)',[id(),req.params.id,req.actor.id,body,file?.buffer||null,file?.mimetype||null]); pushChannel(req.params.id,{title:'منشور جديد في قناة',body:body.slice(0,150)||'نشر الأستاذ صورة جديدة في القناة',url:'/?page=channels'});res.status(201).json({ok:true}); }));
 app.post('/api/channels/:id/polls',requireUser,wrap(async(req,res)=>{
  if(!(await representativeCanManage(req,req.params.id)))await owner(req,'channels',req.params.id);
  const {question,options}=validateChannelPoll(req.body);

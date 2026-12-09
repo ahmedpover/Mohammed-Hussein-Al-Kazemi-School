@@ -31,7 +31,7 @@ export default function Account({ user, onLogin, onLogout }) {
       const accounts = readAccounts();
       if (mode === 'register') {
         if (!name.trim()) throw new Error('اكتب اسمك.');
-        if (password.length < 8) throw new Error('كلمة المرور لازم تكون ٨ أحرف على الأقل.');
+        if (password.length < 8) throw new Error('يجب ألا تقل كلمة المرور عن ثمانية أحرف.');
         if (accounts.some(account => account.email === address)) throw new Error('هذا البريد مسجل مسبقًا في هذا المتصفح.');
         const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         const hash = await passwordHash(password, salt);
@@ -40,7 +40,7 @@ export default function Account({ user, onLogin, onLogout }) {
         onLogin({ id: account.id, name: account.name, email: account.email, role: account.role });
       } else {
         const account = accounts.find(item => item.email === address);
-        if (!account || await passwordHash(password, account.salt) !== account.hash) throw new Error('البريد أو كلمة المرور غير صحيحة.');
+        if (!account || await passwordHash(password, account.salt) !== account.hash) throw new Error('تحقّق من البريد الإلكتروني وكلمة المرور.');
         onLogin({ id: account.id, name: account.name, email: account.email, role: account.role });
       }
       setPassword('');
@@ -50,7 +50,7 @@ export default function Account({ user, onLogin, onLogout }) {
 
   if (user) return <section className="account-card"><div className="account-medallion"><UserRound size={27} /></div><span className="overline">الحساب الشخصي</span><h3>{user.name}</h3><p>{user.role === 'teacher' ? 'حساب أستاذ تجريبي' : 'حساب طالب تجريبي'}</p><div className="account-detail"><Mail size={17} /><span dir="ltr">{user.email}</span></div><p className="account-notice">هذا الحساب محفوظ في هذا المتصفح فقط. صلاحيات الأستاذ وربط البيانات بين الأجهزة يتطلبان خادمًا وحسابات معتمدة من المدرسة.</p><button className="secondary-button" onClick={onLogout}>تسجيل الخروج</button></section>;
 
-  return <section className="account-card account-form"><div className="account-medallion"><LockKeyhole size={27} /></div><span className="overline">بوابة الحساب</span><h2>{mode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب للمعاينة'}</h2><p>ادخل إلى مساحة الطالب أو الأستاذ لمتابعة القنوات والمحاضرات.</p>
+  return <section className="account-card account-form"><div className="account-medallion"><LockKeyhole size={27} /></div><span className="overline">بوابة الحساب</span><h2>{mode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب للمعاينة'}</h2><p>سجّل الدخول إلى مساحة الطالب أو الأستاذ لمتابعة القنوات والمحاضرات.</p>
     <div className="account-tabs"><button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>تسجيل الدخول</button><button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>إنشاء حساب</button></div>
     <form onSubmit={submit}>
       {mode === 'register' && <label>الاسم الكامل<input value={name} onChange={event => setName(event.target.value)} required maxLength="70" autoComplete="name" placeholder="اسم الطالب أو الأستاذ" /></label>}

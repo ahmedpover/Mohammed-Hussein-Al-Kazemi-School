@@ -86,7 +86,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
       const result = await addChannelMembers(channel.id, selected);
       setSelected([]);
       return result;
-    }, ({ added }) => added ? `تمت إضافة ${added} من الطلاب إلى القناة.` : 'الحسابات المختارة منضمّة إلى القناة.', () => {
+    }, ({ added }) => added ? `أُضيف الطلاب إلى القناة. عددهم: ${added}.` : 'جميع الطلاب المحدّدين أعضاء في القناة بالفعل.', () => {
       if (addingRef.current) onCancelAdd();
     });
   }
@@ -154,7 +154,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
           })}
         </ul> : <p className="quiet-empty">{list.length ? 'لا توجد نتائج مطابقة.' : adding ? 'لا يوجد طلاب مسجّلون متاحون للإضافة.' : 'لا يوجد طلاب منضمّون إلى القناة.'}</p>}
         {adding && <div className="channel-member-submit">
-          <button className="primary-button" disabled={!selected.length} type="submit">إضافة المحدّدين ({selected.length})</button>
+          <button className="primary-button" disabled={!selected.length} type="submit">إضافة الطلاب المحدّدين ({selected.length})</button>
         </div>}
       </fieldset>
     </form>}

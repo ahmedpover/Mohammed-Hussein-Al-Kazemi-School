@@ -1,4 +1,4 @@
-const CACHE = 'kazimi-school-static-v1';
+const CACHE = 'kazimi-school-static-v2';
 const OFFLINE = '/offline.html';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.add(OFFLINE)));

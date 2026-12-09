@@ -180,7 +180,7 @@ export function createAttendanceRouter({query,pool,id}){
    admin(req);
    if(!validUUID(req.params.lessonId))throw fail(400,'معرّف سجل الحضور غير صحيح.');
    const reason=String(req.body?.reason||'').trim();
-   if(reason.length<5||reason.length>300)throw fail(400,'اكتب سبب الحذف (5–300 حرف)، مثل: تجربة بدون درس فعلي.');
+   if(reason.length<5||reason.length>300)throw fail(400,'اكتب سبب الحذف (5–300 حرف)، مثل سجلّ تجريبي لم يُعقد الدرس المرتبط به.');
    if(req.body?.confirmation!=='DELETE_ATTENDANCE_LESSON')throw fail(400,'يجب تأكيد حذف السجل صراحةً.');
    const client=await pool.connect();
    try{
