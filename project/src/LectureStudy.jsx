@@ -90,7 +90,7 @@ export default function LectureStudy({ id, study, setStudy, error, onSeek }) {
 
   return <section className="lecture-study" aria-label="مراجعة الدرس">
     {(message || error) && <p role="alert">{message || error}</p>}
-    {study?.enabled && generating && !error && <p role="status">{study.retryCount > 0 ? 'جارٍ إعادة المحاولة تلقائيًا لإعداد المراجعة…' : study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي ومراجعته…' : 'جارٍ إعداد مواد مراجعة الدرس…'}</p>}
+    {study?.enabled && generating && !error && <p role="status">{study.retryCount > 0 ? 'جارٍ إعادة المحاولة تلقائيًا لإعداد المراجعة…' : study.target === 'chapters' ? 'جارٍ إعداد الفهرس التفصيلي…' : content.chapters.length ? 'الفهرس متاح. جارٍ إعداد الأهداف والاختبار…' : 'جارٍ إعداد الفهرس ومواد مراجعة الدرس…'}</p>}
     {study?.status === 'failed' && <p>{study.target === 'chapters' ? 'تعذّر إعداد الفهرس التفصيلي.' : 'تعذّر إعداد مواد مراجعة الدرس تلقائيًا.'}</p>}
     {!!content.objectives.length && <><h3>ما ينبغي أن تعرفه بعد الدرس</h3><ol>{content.objectives.map((goal, index) => <li key={index}>{goal}</li>)}</ol></>}
     {!!content.questions.length && <button className="outline-button" type="button" aria-expanded={quiz} onClick={() => setQuiz(!quiz)}>اختبار في الدرس</button>}
