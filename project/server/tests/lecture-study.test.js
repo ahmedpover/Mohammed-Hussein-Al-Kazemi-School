@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateStudy, startLectureStudyWorker, validateGeneratedStudy, validateStudy } from '../lecture-study.js';
+import { startLectureStudyWorker, validateGeneratedStudy, validateStudy } from '../lecture-study.js';
 
 const draft = {
   objectives: ['تعريف العكس المستوي'],
@@ -32,144 +32,115 @@ test('generated objectives are short and definition distractors stay close to th
   }), /one or two words/);
 });
 
-test('Gemini reviews the draft against the same audio before returning content', async t => {
-  const oldKey = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-only';
-  t.after(() => {
-    if (oldKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = oldKey;
-  });
-  const base = 'https://generativelanguage.googleapis.com';
-  const file = { name: 'files/test', state: 'ACTIVE', uri: base + '/v1beta/files/test', mimeType: 'audio/mpeg' };
-  const published = { ...draft, chapters: [{ title: 'التعريف', seconds: 14 }] };
-  const generationRequests = [];
-  let deleted = false;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(options.headers['x-goog-api-key'], 'test-only');
-    if (url.endsWith('/upload/v1beta/files')) {
-      return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
-    }
-    if (url.endsWith('/upload/mock')) return Response.json({ file });
-    if (options.method === 'DELETE') {
-      deleted = true;
-      return new Response(null, { status: 204 });
-    }
-    const request = JSON.parse(options.body);
-    generationRequests.push(request.contents[0].parts);
-    const value = generationRequests.length === 1 ? { draft, transcript: [{ seconds: 6, text: 'مقطع الدرس' }] } : published;
-    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
-  });
-  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), validateStudy(published));
-  assert.equal(generationRequests.length, 2);
-  assert.equal(generationRequests[1][0].fileData.fileUri, file.uri);
-  assert.match(generationRequests[1][1].text, /مقطع الدرس/);
-  assert.ok(deleted);
-});
+const base = 'https://generativelanguage.googleapis.com';
+const file = { name: 'files/test', state: 'ACTIVE', uri: base + '/v1beta/files/test', mimeType: 'audio/mpeg' };
+const segments = Array.from({ length: 12 }, (_, i) => ({
+  start: 60 * i, end: 60 * (i + 1), text: `شرح الدرس ${i}`,
+}));
+const transcript = { duration: 720, segments };
+const chapters = [0, 300, 600].map(seconds => ({ title: `شرح عند ${seconds}`, seconds }));
+const output = value => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
-test('missing model and invalid reviewed output fall through without uploading the audio again', async t => {
-  const previous = { key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL };
-  process.env.GEMINI_API_KEY = 'test-only';
-  process.env.GEMINI_MODEL = 'gemini-missing';
-  t.after(() => {
-    for (const [name, value] of [['GEMINI_API_KEY', previous.key], ['GEMINI_MODEL', previous.model]]) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
-  const base = 'https://generativelanguage.googleapis.com';
-  const file = { name: 'files/test', state: 'ACTIVE', uri: base + '/v1beta/files/test', mimeType: 'audio/mpeg' };
-  let uploads = 0;
-  const attempts = [];
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (url.endsWith('/upload/v1beta/files')) {
-      uploads++;
-      return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
-    }
-    if (url.endsWith('/upload/mock')) return Response.json({ file });
-    if (options.method === 'DELETE') return new Response(null, { status: 204 });
-    const model = url.split('/').at(-1).split(':')[0];
-    attempts.push(model);
-    if (model === 'gemini-missing') return new Response(null, { status: 404 });
-    const value = attempts.length === 2 ? { draft, transcript: [{ seconds: 6, text: 'مقطع الدرس' }] }
-      : attempts.length === 3 ? { objectives: [], chapters: [], questions: [] } : draft;
-    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
-  });
-  assert.deepEqual(await generateStudy(Buffer.from('test audio'), 'audio/mpeg'), validateStudy(draft));
-  assert.deepEqual(attempts, ['gemini-missing', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite', 'gemini-missing', 'gemini-3.1-flash-lite']);
-  assert.equal(uploads, 1);
-});
-
-test('index-only generation reviews separate conditions against the same recording', async t => {
-  const oldKey = process.env.GEMINI_API_KEY;
+function mockGemini(t, generate) {
+  const previous = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'test-only';
   t.after(() => {
-    if (oldKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = oldKey;
+    if (previous === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous;
   });
-  const base = 'https://generativelanguage.googleapis.com';
-  const file = { name: 'files/index', state: 'ACTIVE', uri: base + '/v1beta/files/index', mimeType: 'audio/mpeg' };
-  const draft = { chapters: [{ seconds: 20, title: 'شروط العكس' }] };
-  const reviewed = { chapters: [
-    { seconds: 22, title: 'الشرط الأول: بقاء الكيف' },
-    { seconds: 45, title: 'الشرط الثاني: بقاء الصدق' },
-  ] };
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push(url);
     if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
     if (url.endsWith('/upload/mock')) return Response.json({ file });
     if (options.method === 'DELETE') return new Response(null, { status: 204 });
-    const payload = JSON.parse(options.body);
-    requests.push(payload);
-    const result = requests.length === 1 ? draft : reviewed;
-    return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(result) }] } }] });
+    return generate(JSON.parse(options.body).contents[0].parts);
   });
-  assert.deepEqual(await generateStudy(Buffer.from('audio sample'), 'audio/mpeg', 'chapters'), reviewed);
-  assert.equal(requests.length, 2);
-  assert.equal(requests[1].contents[0].parts[0].fileData.fileUri, file.uri);
-  assert.match(requests[1].contents[0].parts[1].text, /شروط العكس/);
-  assert.deepEqual(Object.keys(requests[1].generationConfig.responseSchema.properties), ['chapters']);
+  return requests;
+}
+
+async function runJob(job, finishWhen, updates = [], audio = Buffer.from('test audio')) {
+  const saved = Promise.withResolvers();
+  startLectureStudyWorker(async (sql, params) => {
+    if (sql.includes("SET status='processing'")) return { rows: [{ lecture_id: 'lesson', revision: 'revision', retry_count: 0, ...job }] };
+    if (sql.includes('FROM media')) return { rows: [{ content: audio, mime: 'audio/mpeg' }] };
+    updates.push({ sql, params });
+    if (finishWhen(sql)) saved.resolve(updates);
+    return { rowCount: 1 };
+  });
+  return saved.promise;
+}
+
+test('publishes a full index before the quiz, using just one audio request', { timeout: 3000 }, async t => {
+  let requests = 0;
+  const calls = mockGemini(t, parts => {
+    requests++;
+    if (requests === 1) {
+      assert.equal(parts[0].fileData.fileUri, file.uri);
+      return output({ segments });
+    }
+    assert.equal(parts.length, 1);
+    assert.match(parts[0].text, /شرح الدرس 11/);
+    if (requests === 2) return output({ chapters: chapters.slice(0, 2) }); // Misses the final window.
+    if (requests === 3) return output({ chapters });
+    return output({ objectives: draft.objectives, questions: draft.questions });
+  });
+  const updates = await runJob({ target: 'study' }, sql => sql.includes('content=$3'));
+  assert.match(updates[0].sql, /SET transcript=/);
+  assert.deepEqual(updates[0].params[2], transcript);
+  assert.match(updates[1].sql, /jsonb_set/);
+  assert.deepEqual(JSON.parse(updates[1].params[2]), chapters);
+  assert.deepEqual(updates[2].params[2].chapters, chapters);
+  assert.equal(calls.filter(url => url.endsWith('/upload/mock')).length, 1);
+  assert.equal(requests, 4);
 });
 
-test('worker retries temporary overload or invalid generated output, and stops when retries are exhausted', { timeout: 3000 }, async t => {
-  const previousKey = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-only';
-  t.after(() => {
-    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousKey;
+test('rejects a transcript that stops early using the actual audio duration', { timeout: 3000 }, async t => {
+  const rate = 8000;
+  const size = rate * 120 * 2;
+  const audio = Buffer.alloc(44 + size);
+  audio.write('RIFF', 0); audio.writeUInt32LE(36 + size, 4); audio.write('WAVEfmt ', 8);
+  audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(rate, 24); audio.writeUInt32LE(rate * 2, 28);
+  audio.writeUInt16LE(2, 32); audio.writeUInt16LE(16, 34); audio.write('data', 36); audio.writeUInt32LE(size, 40);
+  mockGemini(t, parts => {
+    assert.match(parts[1].text, /120 ثانية/);
+    return output({ segments: [segments[0]] });
   });
-  const base = 'https://generativelanguage.googleapis.com';
-  const file = { name: 'files/index', state: 'ACTIVE', uri: base + '/v1beta/files/index', mimeType: 'audio/mpeg' };
-  let generationRequests = 0;
-  let badOutput = false;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
-    if (url.endsWith('/upload/mock')) return Response.json({ file });
-    if (options.method === 'DELETE') return new Response(null, { status: 204 });
-    generationRequests++;
-    if (badOutput) return Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{}' }] } }] });
-    return new Response(null, { status: 503 });
-  });
+  const updates = await runJob({ target: 'study' }, sql => sql.includes("SET status='pending'"), [], audio);
+  assert.equal(updates.length, 1);
+  assert.match(updates[0].sql, /retry_count=retry_count\+1/);
+});
 
-  for (const [retries, invalid] of [[0, false], [0, true], [3, false]]) {
-    badOutput = invalid;
-    const saved = Promise.withResolvers();
-    startLectureStudyWorker(async (sql, params) => {
-      if (sql.includes("SET status='processing'")) {
-        return { rows: [{ lecture_id: 'lesson', revision: 'revision', target: 'chapters', retry_count: retries }] };
-      }
-      if (sql.includes('FROM media')) return { rows: [{ content: Buffer.from('audio'), mime: 'audio/mpeg' }] };
-      saved.resolve({ sql, params });
-      return { rowCount: 1 };
-    });
-    const result = await saved.promise;
-    assert.deepEqual(result.params.slice(0, 2), ['lesson', 'revision']);
-    if (retries === 0) {
-      assert.match(result.sql, /status='pending'/);
-      assert.match(result.sql, /retry_count=retry_count\+1/);
-      assert.ok(result.params[2] >= 15 && result.params[2] <= 19);
-    } else {
-      assert.match(result.sql, /status='failed'/);
-    }
-  }
-  assert.equal(generationRequests, 9);
+test('resumes a failed quiz from the saved transcript and index', { timeout: 3000 }, async t => {
+  let shouldFail = true;
+  const calls = mockGemini(t, parts => {
+    assert.equal(parts.length, 1);
+    assert.match(parts[0].text, /الأهداف والاختبار/);
+    return shouldFail ? new Response(null, { status: 503 }) : output(draft);
+  });
+  const job = { target: 'study', transcript, content: { chapters, questions: [], objectives: [] } };
+  const failed = await runJob(job, sql => sql.includes("SET status='pending'"));
+  assert.match(failed[0].sql, /retry_count=retry_count\+1/);
+  shouldFail = false;
+  const completed = await runJob(job, sql => sql.includes('content=$3'));
+  assert.deepEqual(completed[0].params[2].chapters, chapters);
+  assert.ok(calls.every(url => url.endsWith(':generateContent')));
+});
+
+test('index-only regeneration preserves the remaining content and reuses the transcript', { timeout: 3000 }, async t => {
+  const calls = mockGemini(t, parts => {
+    assert.equal(parts.length, 1);
+    return output({ chapters });
+  });
+  const updates = await runJob({ target: 'chapters', transcript, content: draft }, sql => sql.includes('jsonb_set'));
+  assert.match(updates[0].sql, /WHEN target='chapters' THEN 'ready'/);
+  assert.deepEqual(JSON.parse(updates[0].params[2]), chapters);
+  assert.equal(calls.length, 1);
+});
+
+test('stops retrying after exhausting attempts at a stage', { timeout: 3000 }, async t => {
+  mockGemini(t, () => new Response(null, { status: 503 }));
+  const updates = await runJob({ target: 'chapters', transcript, retry_count: 3 }, sql => sql.includes("SET status='failed'"));
+  assert.equal(updates.length, 1);
 });
