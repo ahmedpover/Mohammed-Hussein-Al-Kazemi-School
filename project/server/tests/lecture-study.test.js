@@ -39,18 +39,29 @@ const segments = Array.from({ length: 12 }, (_, i) => ({
 }));
 const transcript = { duration: 720, segments };
 const chapters = [0, 300, 600].map(seconds => ({ title: `شرح عند ${seconds}`, seconds }));
+const indexedChapters = chapters.map(({ title, seconds }) => ({ title, segmentId: seconds / 60 + 1 }));
+const quiz = {
+  objectives: draft.objectives,
+  questions: ['أي عبارة تطابق التعريف؟', 'ما الصياغة المعتمدة؟', 'أي نص يجمع القيدين؟'].map((question, index) => ({
+    ...draft.questions[0], question, slot: index + 1, segmentId: index + 1,
+  })),
+};
 const output = value => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
-function mockGemini(t, generate) {
-  const previous = process.env.GEMINI_API_KEY;
-  process.env.GEMINI_API_KEY = 'test-only';
-  t.after(() => {
-    if (previous === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previous;
-  });
+function mockGemini(t, generate, deepgram) {
+  for (const [name, value] of [['GEMINI_API_KEY', 'test-only'], ['DEEPGRAM_API_KEY', deepgram && 'test-deepgram']]) {
+    const previous = process.env[name];
+    if (value) process.env[name] = value;
+    else delete process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push(url);
+    if (url.startsWith('https://api.deepgram.com/')) return deepgram(url, options);
     if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
     if (url.endsWith('/upload/mock')) return Response.json({ file });
     if (options.method === 'DELETE') return new Response(null, { status: 204 });
@@ -81,9 +92,12 @@ test('publishes a full index before the quiz, using just one audio request', { t
     }
     assert.equal(parts.length, 1);
     assert.match(parts[0].text, /شرح الدرس 11/);
-    if (requests === 2) return output({ chapters: chapters.slice(0, 2) }); // Misses the final window.
-    if (requests === 3) return output({ chapters });
-    return output({ objectives: draft.objectives, questions: draft.questions });
+    if (requests === 2) return output({ chapters: indexedChapters.slice(0, 2) });
+    if (requests === 3) {
+      assert.doesNotMatch(parts[0].text, /"window":[12],/);
+      return output({ chapters: [indexedChapters[2]] });
+    }
+    return output(quiz);
   });
   const updates = await runJob({ target: 'study' }, sql => sql.includes('content=$3'));
   assert.match(updates[0].sql, /SET transcript=/);
@@ -112,26 +126,89 @@ test('rejects a transcript that stops early using the actual audio duration', { 
   assert.match(updates[0].sql, /retry_count=retry_count\+1/);
 });
 
-test('resumes a failed quiz from the saved transcript and index', { timeout: 3000 }, async t => {
-  let shouldFail = true;
+test('repairs only the invalid quiz question, including after the job is retried', { timeout: 3000 }, async t => {
+  let request = 0;
   const calls = mockGemini(t, parts => {
     assert.equal(parts.length, 1);
     assert.match(parts[0].text, /الأهداف والاختبار/);
-    return shouldFail ? new Response(null, { status: 503 }) : output(draft);
+    request++;
+    if (request === 1) {
+      assert.match(parts[0].text, /أرقام الأسئلة المطلوبة: \[1,2,3\]/);
+      return output({ ...quiz, questions: [quiz.questions[0], { ...quiz.questions[1], correct: 4 }, quiz.questions[2]] });
+    }
+    assert.match(parts[0].text, /أرقام الأسئلة المطلوبة: \[2\]/);
+    assert.match(parts[0].text, /الأهداف محفوظة/);
+    if (request < 4) return new Response(null, { status: 503 });
+    return output({ objectives: [], questions: [{ ...quiz.questions[0], question: 'تغيير غير مطلوب' }, quiz.questions[1]] });
   });
   const job = { target: 'study', transcript, content: { chapters, questions: [], objectives: [] } };
   const failed = await runJob(job, sql => sql.includes("SET status='pending'"));
-  assert.match(failed[0].sql, /retry_count=retry_count\+1/);
-  shouldFail = false;
-  const completed = await runJob(job, sql => sql.includes('content=$3'));
+  const saved = failed[0].params[3];
+  assert.deepEqual(Object.keys(saved.quiz.questions), ['1', '3']);
+  const completed = await runJob({ ...job, draft_parts: structuredClone(saved) }, sql => sql.includes('content=$3'));
   assert.deepEqual(completed[0].params[2].chapters, chapters);
+  assert.deepEqual(completed[0].params[2].questions.map(item => item.question), quiz.questions.map(item => item.question));
+  assert.deepEqual(completed[0].params[2].questions.map(item => item.seconds), [0, 60, 120]);
   assert.ok(calls.every(url => url.endsWith(':generateContent')));
+});
+
+test('repairs only missing index windows after the job is retried', { timeout: 3000 }, async t => {
+  let request = 0;
+  mockGemini(t, ([part]) => {
+    request++;
+    if (request === 1) return output({ chapters: [{ title: 'توقيت غير صالح', segmentId: 99 }, indexedChapters[1]] });
+    assert.doesNotMatch(part.text, /"window":2,/);
+    if (request < 4) return new Response(null, { status: 503 });
+    return output({ chapters: [indexedChapters[0], { ...indexedChapters[1], title: 'تغيير غير مطلوب' }, indexedChapters[2]] });
+  });
+  const job = { target: 'chapters', transcript, content: draft };
+  const failed = await runJob(job, sql => sql.includes("SET status='pending'"));
+  const saved = failed[0].params[3];
+  assert.deepEqual(saved.index, { 2: [chapters[1]] });
+  const completed = await runJob({ ...job, draft_parts: structuredClone(saved) }, sql => sql.includes('jsonb_set'));
+  assert.deepEqual(JSON.parse(completed[0].params[2]), chapters);
+});
+
+test('Deepgram sends the audio once and hands the timed transcript to Gemini as text', { timeout: 3000 }, async t => {
+  const audio = Buffer.from('mock audio');
+  const calls = mockGemini(t, ([part]) => {
+    assert.equal(part.fileData, undefined);
+    assert.match(part.text, /"start":60,"text":"الخاتمة"/);
+    return output({ chapters: [{ title: 'الخاتمة', segmentId: 4 }] });
+  }, (url, options) => {
+    assert.match(url, /model=nova-3&language=ar/);
+    assert.match(url, /mip_opt_out=true/);
+    assert.deepEqual(options.body, audio);
+    assert.equal(options.headers.Authorization, 'Token test-deepgram');
+    assert.ok(options.signal instanceof AbortSignal);
+    return Response.json({
+      metadata: { duration: 75 },
+      results: { channels: [{ alternatives: [{ words: [
+        { word: 'المقدمة', start: 2.1, end: 3 },
+        { word: 'الخاتمة', start: 68.1, end: 69 },
+      ] }] }] },
+    });
+  });
+  const updates = await runJob({ target: 'chapters' }, sql => sql.includes('jsonb_set'), [], audio);
+  assert.deepEqual(updates[0].params[2].segments[2], { start: 40, end: 60, text: '' });
+  assert.deepEqual(JSON.parse(updates[1].params[2]), [{ title: 'الخاتمة', seconds: 60 }]);
+  assert.equal(calls.length, 2);
+});
+
+test('falls back to Gemini audio when Deepgram is unavailable', { timeout: 3000 }, async t => {
+  const calls = mockGemini(t, parts => parts[0].fileData
+    ? output({ segments })
+    : output({ chapters: indexedChapters }), () => new Response(null, { status: 503 }));
+  const updates = await runJob({ target: 'chapters' }, sql => sql.includes('jsonb_set'));
+  assert.deepEqual(updates[0].params[2], transcript);
+  assert.equal(calls.filter(url => url.startsWith('https://api.deepgram.com/')).length, 1);
+  assert.equal(calls.filter(url => url.endsWith('/upload/mock')).length, 1);
 });
 
 test('index-only regeneration preserves the remaining content and reuses the transcript', { timeout: 3000 }, async t => {
   const calls = mockGemini(t, parts => {
     assert.equal(parts.length, 1);
-    return output({ chapters });
+    return output({ chapters: indexedChapters });
   });
   const updates = await runJob({ target: 'chapters', transcript, content: draft }, sql => sql.includes('jsonb_set'));
   assert.match(updates[0].sql, /WHEN target='chapters' THEN 'ready'/);
