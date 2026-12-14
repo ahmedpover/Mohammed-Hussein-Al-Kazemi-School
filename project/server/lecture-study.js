@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseBuffer } from 'music-metadata';
+import { transcribeWithDeepgram } from './lecture-transcription.js';
 
 const base = 'https://generativelanguage.googleapis.com';
 const key = () => process.env.GEMINI_API_KEY?.trim();
@@ -120,27 +121,20 @@ const studyRules = `
 اجعل الاختبار صعبًا في كل مادة. أربعة اختيارات متقاربة في الطول والصياغة، وإجابة صحيحة واحدة بحسب التسجيل.
 في سؤال نص التعريف أو نص القاعدة ضع kind=wording. انقل الخيار الصحيح بلفظ الأستاذ أو المتن الذي قرأه، وكل مشتت يحافظ على بنية الجواب ويغير كلمة أو كلمتين فقط تغيّر المعنى، مثل قيد أو شرط أو لفظة نفي. لا تعتمد فرق التشكيل أو الإملاء وحده. إذا تعذّر تمييز اللفظ في التسجيل، لا تسأل عن نصه.
 في سؤال التطبيق أو الاستدلال ضع kind=application. اختبر أثر تغيير قيد أو شرط، أو اطلب تطبيق القاعدة على مثال جديد من جنس أمثلة الدرس. اجعل المشتتات أخطاءً دقيقة ومعقولة. في الفقه مثلًا فرّق بين أثرين باختلاف قيد، وفي النحو غيّر العامل أو الإعراب بما يغيّر التحليل.
-تجنب أسئلة عدّ الشروط، والأسئلة السهلة التي تنكشف من طول الخيار أو من كون بقية الخيارات بعيدة عن الموضوع. اشرح بعد التصحيح القيد الفارق واذكر ثانية بداية موضع شرحه.
+تجنب أسئلة عدّ الشروط، والأسئلة السهلة التي تنكشف من طول الخيار أو من كون بقية الخيارات بعيدة عن الموضوع. اشرح بعد التصحيح القيد الفارق وحدّد معرّف المقطع الذي يبدأ فيه شرحه.
 `;
 
 const chapterRules = `
 ابنِ فهرسًا تفصيليًا حسب ترتيب الشرح، بحد أقصى ٣٥ نقطة. خصص نقطة مستقلة لكل شرط، وقسم، وركن، وخطوة تطبيق، واستثناء، وإشكال وجواب، أو مثال مهم مما شرحه الأستاذ فعلًا. إذا شرح القسم الأول ثم الثاني، افصلهما بنقطتين. اذكر مضمون كل نقطة بعنوان موجز، مثل «الشرط الأول: بقاء الكيف» ثم «الشرط الثاني: بقاء الصدق»، بحسب ما تسمعه في هذا الدرس. المثال يوضّح شكل العنوان فقط.
-لا تدمج الشروط أو الأقسام تحت عنوان عام إذا شُرح كل واحد منها على حدة. عندما تُذكر القائمة بسرعة ثم تُشرح لاحقًا، اختر وقت بداية شرح كل عنصر. لا تخترع تقسيمًا أو توقيتًا، ولا تكرر نقطة عند الثانية نفسها. استخدم ثواني صحيحة من بداية التسجيل لكل نقطة.
+لا تدمج الشروط أو الأقسام تحت عنوان عام إذا شُرح كل واحد منها على حدة. عندما تُذكر القائمة بسرعة ثم تُشرح لاحقًا، اختر وقت بداية شرح كل عنصر. لا تخترع تقسيمًا أو توقيتًا. استخدم معرّف مقطع من التفريغ لكل عنوان، ولا تكرّر المعرّف.
 `;
-const chapterSchema = array(object({ title: string, seconds: integer }));
-const indexSchema = object({ chapters: chapterSchema });
-
-function validateIndex(value) {
-  const { chapters } = validateStudy({ objectives: [], questions: [], chapters: value?.chapters });
-  if (!chapters.length || chapters.length !== value.chapters.length) throw new Error('Invalid detailed index');
-  return { chapters };
-}
-
-const schema = object({
+const indexSchema = object({ chapters: array(object({ title: string, segmentId: integer })) });
+const quizSchema = object({
   objectives: array(string),
   questions: array(object({
+    slot: integer, segmentId: integer,
     kind: { type: 'STRING', enum: ['wording', 'application'] },
-    question: string, options: array(string), correct: integer, explanation: string, seconds: integer,
+    question: string, options: array(string), correct: integer, explanation: string,
   })),
 });
 
@@ -158,30 +152,36 @@ function wordDistance(from, to) {
   return previous[to.length];
 }
 
+function validateObjective(goal) {
+  const title = label(goal, 250);
+  if (words(title).length < 2 || words(title).length > 7 || /[\n\r.!؟؛:]/u.test(title)) {
+    throw new Error('Objective must be a short heading');
+  }
+  return title;
+}
+
+function validateGeneratedQuestion(item, kind) {
+  const choices = item.options.map(words);
+  if (!['wording', 'application'].includes(kind) || choices.length !== 4 ||
+      choices.some(choice => !choice.length) || new Set(choices.map(choice => choice.join(' '))).size !== 4) {
+    throw new Error('Expected four distinct answer options');
+  }
+  if (kind === 'wording') {
+    const correct = choices[item.correct];
+    if (choices.some((choice, i) => i !== item.correct && wordDistance(correct, choice) > 2)) {
+      throw new Error('Definition distractors must differ by only one or two words');
+    }
+  }
+  return item;
+}
+
 export function validateGeneratedStudy(value) {
   const content = validateStudy(value);
   if (!content.objectives.length || !content.chapters.length || !content.questions.length) {
     throw new Error('Incomplete lesson study');
   }
-  for (const goal of content.objectives) {
-    if (words(goal).length < 2 || words(goal).length > 7 || /[\n\r.!؟؛:]/u.test(goal)) {
-      throw new Error('Objective must be a short heading');
-    }
-  }
-  for (const [index, item] of content.questions.entries()) {
-    const kind = value.questions[index].kind;
-    const choices = item.options.map(words);
-    if (!['wording', 'application'].includes(kind) || choices.length !== 4 ||
-        choices.some(choice => !choice.length) || new Set(choices.map(choice => choice.join(' '))).size !== 4) {
-      throw new Error('Expected four distinct answer options');
-    }
-    if (kind === 'wording') {
-      const correct = choices[item.correct];
-      if (choices.some((choice, i) => i !== item.correct && wordDistance(correct, choice) > 2)) {
-        throw new Error('Definition distractors must differ by only one or two words');
-      }
-    }
-  }
+  content.objectives.forEach(validateObjective);
+  content.questions.forEach((item, index) => validateGeneratedQuestion(item, value.questions[index].kind));
   return content;
 }
 
@@ -191,9 +191,10 @@ async function withFallback(stage, candidates, file, prompt, schema, validate) {
   let needsCorrection = false;
   for (const model of candidates) {
     try {
+      const request = typeof prompt === 'function' ? prompt() : prompt;
       const instructions = needsCorrection
-        ? `${prompt}\nتحقّق قبل الإرسال من اكتمال جميع الحقول، وصحّة التوقيت، ومطابقة الأهداف والخيارات لقيود الصياغة.`
-        : prompt;
+        ? `${request}\nتحقّق قبل الإرسال من اكتمال جميع الحقول، وصحّة التوقيت، ومطابقة الأهداف والخيارات لقيود الصياغة.`
+        : request;
       const output = await generate(stage, model, file, instructions, schema);
       try {
         return { model, value: validate(output) };
@@ -216,6 +217,16 @@ async function transcribeLecture(audio, mime) {
   // The metadata is optional for formats whose headers do not expose the length.
   const duration = await parseBuffer(audio, { mimeType, size: audio.length }, { duration: true })
     .then(result => result.format.duration, () => undefined);
+  const deepgramKey = process.env.DEEPGRAM_API_KEY?.trim();
+  if (deepgramKey) {
+    try {
+      const result = await transcribeWithDeepgram(audio, mimeType, deepgramKey, duration);
+      return validateTranscript(result, duration);
+    } catch (error) {
+      const reason = error.name === 'TimeoutError' ? 'timeout' : /^HTTP \d{3}$/.test(error.message) ? error.message : 'invalid_output_or_request';
+      console.warn(`Deepgram study transcript failed: ${reason}; trying Gemini`);
+    }
+  }
   const start = await google('upload_start', `${base}/upload/v1beta/files`, {
     method: 'POST',
     headers: {
@@ -269,36 +280,108 @@ function validateTranscript(value, duration) {
   return { segments, duration: duration || end };
 }
 
-async function indexTranscript(transcript) {
-  const windowSize = Math.max(300, Math.ceil(transcript.duration / 24));
-  const spoken = transcript.segments.filter(segment => segment.text);
-  const starts = new Set(spoken.map(segment => segment.start));
-  const windows = new Set(spoken.map(segment => Math.floor(segment.start / windowSize)));
-  const { value } = await withFallback('index', models(), null,
-    `أعد فهرسًا مفصّلًا من التفريغ الآتي. ${chapterRules}
-استخدم لبداية كل عنوان قيمة start لمقطع يبدأ فيه الشرح. لكل نافذة من ${windowSize} ثانية فيها كلام، ضع عنوانًا واحدًا على الأقل يتناول موضوعًا أو جزءًا مشروحًا فيها. غطِّ أول التسجيل وآخره.
-التفريغ: ${JSON.stringify(spoken)}`,
-    indexSchema, output => {
-      const index = validateIndex(output);
-      if (index.chapters.some(chapter => !starts.has(chapter.seconds))) throw new Error('Unmatched chapter times');
-      const covered = new Set(index.chapters.map(chapter => Math.floor(chapter.seconds / windowSize)));
-      if ([...windows].some(window => !covered.has(window))) throw new Error('Incomplete index coverage');
-      return index.chapters;
-    });
-  return value;
+function spokenSegments(transcript) {
+  return transcript.segments.map(({ start, text }, index) => ({ id: index + 1, start, text }))
+    .filter(segment => segment.text);
 }
 
-async function prepareQuiz(transcript, chapters) {
-  const { value } = await withFallback('quiz', models(), null,
-    `أعد الأهداف والاختبار من التفريغ الزمني الآتي وحده. ${studyRules}
-أشر في كل سؤال إلى زمن يطابق موضع الشرح في التسجيل، وتجنّب الاعتماد على عبارة لم تُفهم بوضوح.
-التفريغ: ${JSON.stringify(transcript.segments.filter(segment => segment.text))}`,
-    schema, output => {
-      const content = validateGeneratedStudy({ ...output, chapters });
-      if (content.questions.some(question => question.seconds >= transcript.duration)) throw new Error('Question time outside the recording');
-      return content;
+async function indexTranscript(transcript, draft) {
+  const windowSize = Math.max(300, Math.ceil(transcript.duration / 24));
+  const windows = new Map();
+  for (const segment of spokenSegments(transcript)) {
+    const window = Math.floor(segment.start / windowSize) + 1;
+    if (!windows.has(window)) windows.set(window, []);
+    windows.get(window).push(segment);
+  }
+
+  const pending = () => [...windows].filter(([window]) => !draft[window]);
+  const prompt = () => `أعد فهرسًا مفصّلًا من التفريغ الآتي. ${chapterRules}
+عالج النوافذ المعروضة فقط. أعد عنوانًا واحدًا على الأقل لكل نافذة، واستخدم id المقطع بوصفه segmentId.
+النوافذ المطلوبة: ${JSON.stringify(pending().map(([window, segments]) => ({ window, segments })))}`;
+
+  if (pending().length) {
+    await withFallback('index', models(), null, prompt, indexSchema, output => {
+      const candidates = Array.isArray(output?.chapters) ? output.chapters : [];
+      const titles = new Map();
+      for (const item of candidates) {
+        if (!Number.isInteger(item?.segmentId) || titles.has(item.segmentId)) continue;
+        try {
+          titles.set(item.segmentId, label(item.title, 180));
+        } catch {
+          // Other valid titles in this response still count.
+        }
+      }
+      for (const [window, segments] of pending()) {
+        const chapters = segments.filter(segment => titles.has(segment.id))
+          .map(segment => ({ title: titles.get(segment.id), seconds: segment.start }));
+        if (chapters.length) draft[window] = chapters.slice(0, 35);
+      }
+      if (pending().length) throw new Error('Incomplete index coverage');
     });
-  return value;
+  }
+
+  // Take one chapter per window first so the cap cannot drop the end of the lecture.
+  const groups = [...windows.keys()].map(window => draft[window]);
+  const chapters = [];
+  for (let i = 0; i < 35 && chapters.length < 35 && groups.some(group => group.length > i); i++) {
+    for (const group of groups) {
+      if (group[i]) chapters.push(group[i]);
+      if (chapters.length === 35) break;
+    }
+  }
+  return chapters.sort((a, b) => a.seconds - b.seconds);
+}
+
+async function prepareQuiz(transcript, chapters, draft) {
+  const source = spokenSegments(transcript);
+  const timings = new Map(source.map(segment => [segment.id, segment.start]));
+  const count = Math.min(6, Math.max(1, Math.ceil(transcript.duration / 300)), source.length);
+  const slots = Array.from({ length: count }, (_, index) => index + 1);
+  const questions = draft.questions ??= {};
+  const pending = () => slots.filter(slot => !questions[slot]);
+  const prompt = () => `أعد الأهداف والاختبار من التفريغ الزمني الآتي وحده. ${studyRules}
+أعد سؤالًا واحدًا لكل رقم slot مطلوب واستخدم id المقطع بوصفه segmentId. تجنّب الأسئلة التي تعتمد على عبارة لم تُفهم بوضوح.
+أرقام الأسئلة المطلوبة: ${JSON.stringify(pending())}
+الأسئلة المحفوظة التي يجب ألّا تكرّرها: ${JSON.stringify(Object.values(questions).map(item => item.question))}
+${draft.objectives ? 'الأهداف محفوظة. أعد objectives قائمة فارغة.' : 'أعد الأهداف في objectives.'}
+التفريغ: ${JSON.stringify(source)}`;
+
+  if (!draft.objectives || pending().length) {
+    await withFallback('quiz', models(), null, prompt, quizSchema, output => {
+      if (!draft.objectives && Array.isArray(output?.objectives)) {
+        const objectives = [];
+        for (const value of output.objectives) {
+          try {
+            const title = validateObjective(value);
+            if (!objectives.includes(title)) objectives.push(title);
+          } catch {
+            // Keep the usable objectives.
+          }
+          if (objectives.length === 12) break;
+        }
+        if (objectives.length) draft.objectives = objectives;
+      }
+      const used = new Set(Object.values(questions).map(item => words(item.question).join(' ')));
+      const candidates = Array.isArray(output?.questions) ? output.questions : [];
+      for (const item of candidates) {
+        if (!slots.includes(item?.slot) || questions[item.slot] || !timings.has(item.segmentId)) continue;
+        try {
+          const { questions: [question] } = validateStudy({
+            objectives: [], chapters: [], questions: [{ ...item, seconds: timings.get(item.segmentId) }],
+          });
+          validateGeneratedQuestion(question, item.kind);
+          const normalized = words(question.question).join(' ');
+          if (!normalized || used.has(normalized)) continue;
+          questions[item.slot] = question;
+          used.add(normalized);
+        } catch {
+          // Leave only this slot pending.
+        }
+      }
+      if (!draft.objectives || pending().length) throw new Error('Incomplete quiz');
+    });
+  }
+  return { chapters, objectives: draft.objectives, questions: slots.map(slot => questions[slot]) };
 }
 
 export async function initLectureStudy(query) {
@@ -313,11 +396,12 @@ export async function initLectureStudy(query) {
     ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS transcript jsonb;
     ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS target text NOT NULL DEFAULT 'study';
     ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS retry_count integer NOT NULL DEFAULT 0;
+    ALTER TABLE lecture_study ADD COLUMN IF NOT EXISTS draft_parts jsonb NOT NULL DEFAULT '{}'::jsonb;
     CREATE OR REPLACE FUNCTION enqueue_school_lecture_study() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.kind = 'audio' THEN
         INSERT INTO lecture_study (lecture_id) VALUES (NEW.lecture_id)
-        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL, transcript=NULL, target='study', retry_count=0,
+        ON CONFLICT (lecture_id) DO UPDATE SET status='pending', content=NULL, transcript=NULL, target='study', retry_count=0, draft_parts='{}'::jsonb,
           revision=gen_random_uuid(), available_at=now();
       END IF;
       RETURN NEW;
@@ -341,10 +425,11 @@ export function startLectureStudyWorker(query, audioStore = null) {
           WHERE status IN ('pending','processing') AND available_at<=now()
           ORDER BY available_at LIMIT 1 FOR UPDATE SKIP LOCKED
         )
-        RETURNING lecture_id, revision, target, retry_count, content, transcript
+        RETURNING lecture_id, revision, target, retry_count, content, transcript, draft_parts
       `);
       job = rows[0];
       if (!job) return;
+      job.draft_parts ??= {};
       let transcript = job.transcript;
       if (!transcript) {
         const { rows: [file] } = await query("SELECT content,mime,object_key FROM media WHERE lecture_id=$1 AND kind='audio'", [job.lecture_id]);
@@ -359,21 +444,22 @@ export function startLectureStudyWorker(query, audioStore = null) {
 
       let chapters = job.content?.chapters ?? [];
       if (job.target === 'chapters' || !chapters.length) {
-        chapters = await indexTranscript(transcript);
+        chapters = await indexTranscript(transcript, job.draft_parts.index ??= {});
         const indexed = await query(`
           UPDATE lecture_study SET
             content=jsonb_set(COALESCE(content,'{"objectives":[],"questions":[]}'::jsonb),'{chapters}',$3::jsonb),
             status=CASE WHEN target='chapters' THEN 'ready' ELSE status END,
-            retry_count=0
+            retry_count=0, draft_parts='{}'::jsonb
           WHERE lecture_id=$1 AND revision=$2
         `, [job.lecture_id, job.revision, JSON.stringify(chapters)]);
         if (!indexed.rowCount || job.target === 'chapters') return;
         job.retry_count = 0;
+        job.draft_parts = {};
       }
 
-      const content = await prepareQuiz(transcript, chapters);
+      const content = await prepareQuiz(transcript, chapters, job.draft_parts.quiz ??= {});
       await query(`
-        UPDATE lecture_study SET status='ready', retry_count=0, revision=gen_random_uuid(), content=$3
+        UPDATE lecture_study SET status='ready', retry_count=0, revision=gen_random_uuid(), content=$3, draft_parts='{}'::jsonb
         WHERE lecture_id=$1 AND revision=$2
       `, [job.lecture_id, job.revision, content]);
     } catch (error) {
@@ -383,13 +469,13 @@ export function startLectureStudyWorker(query, audioStore = null) {
           const seconds = delay + Math.floor(Math.random() * 5);
           const scheduled = await query(`
             UPDATE lecture_study SET status='pending', retry_count=retry_count+1,
-              available_at=now()+($3::integer * interval '1 second'), revision=gen_random_uuid()
+              available_at=now()+($3::integer * interval '1 second'), revision=gen_random_uuid(), draft_parts=$4
             WHERE lecture_id=$1 AND revision=$2
-          `, [job.lecture_id, job.revision, seconds]);
+          `, [job.lecture_id, job.revision, seconds, job.draft_parts]);
           if (scheduled.rowCount) console.warn(`Lecture study retry ${job.retry_count + 1}/${retryDelays.length} in ${seconds}s: ${diagnostic(error)}`);
         } else {
           console.error('Lecture study generation failed:', diagnostic(error));
-          if (job) await query("UPDATE lecture_study SET status='failed' WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision]);
+          if (job) await query("UPDATE lecture_study SET status='failed', draft_parts=$3 WHERE lecture_id=$1 AND revision=$2", [job.lecture_id, job.revision, job.draft_parts]);
         }
       } catch (updateError) {
         console.error('Lecture study could not save retry state:', diagnostic(updateError));
@@ -434,6 +520,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
         SELECT 1 FROM lecture_study WHERE lecture_id=$1 AND content IS NOT NULL
       )
       ON CONFLICT (lecture_id) DO UPDATE SET status='pending',target=$2,retry_count=0,
+        draft_parts=CASE WHEN lecture_study.status='failed' AND lecture_study.target=$2 THEN lecture_study.draft_parts ELSE '{}'::jsonb END,
         available_at=now(),revision=gen_random_uuid()
       WHERE lecture_study.status IN ('ready','failed') AND ($2='study' OR lecture_study.content IS NOT NULL)
     `, [req.params.id, target]);
@@ -451,7 +538,7 @@ export function installLectureStudyRoutes(app, { query, requireUser, wrap, fail,
     if (expected != null && !/^[a-f0-9-]{36}$/i.test(expected)) throw fail(400, 'نسخة التعديل غير صالحة.');
     const result = expected == null
       ? await query("INSERT INTO lecture_study (lecture_id,status,content,revision) VALUES ($1,'ready',$2,$3) ON CONFLICT DO NOTHING", [req.params.id, content, revision])
-      : await query("UPDATE lecture_study SET status='ready',content=$2,revision=$3,retry_count=0 WHERE lecture_id=$1 AND revision=$4", [req.params.id, content, revision, expected]);
+      : await query("UPDATE lecture_study SET status='ready',content=$2,revision=$3,retry_count=0,draft_parts='{}'::jsonb WHERE lecture_id=$1 AND revision=$4", [req.params.id, content, revision, expected]);
     if (!result.rowCount) throw fail(409, 'تغيّرت بيانات الدرس. أعد فتح صفحة المحاضرة قبل الحفظ.');
     res.json({ status: 'ready', content, revision, canEdit: true, enabled: Boolean(key()) });
   }));
