@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { parseBuffer } from 'music-metadata';
-import { transcribeWithDeepgram } from './lecture-transcription.js';
+import { transcribeWithElevenLabs } from './lecture-transcription.js';
 
 const base = 'https://generativelanguage.googleapis.com';
 const key = () => process.env.GEMINI_API_KEY?.trim();
@@ -217,14 +217,17 @@ async function transcribeLecture(audio, mime) {
   // The metadata is optional for formats whose headers do not expose the length.
   const duration = await parseBuffer(audio, { mimeType, size: audio.length }, { duration: true })
     .then(result => result.format.duration, () => undefined);
-  const deepgramKey = process.env.DEEPGRAM_API_KEY?.trim();
-  if (deepgramKey) {
+  const scribeKey = process.env.ELEVENLABS_API_KEY?.trim();
+  if (scribeKey) {
+    const started = Date.now();
     try {
-      const result = await transcribeWithDeepgram(audio, mimeType, deepgramKey, duration);
-      return validateTranscript(result, duration);
+      const result = await transcribeWithElevenLabs(audio, mimeType, scribeKey, duration);
+      const transcript = validateTranscript(result, duration);
+      console.info(`ElevenLabs study transcript completed in ${Date.now() - started}ms`);
+      return transcript;
     } catch (error) {
       const reason = error.name === 'TimeoutError' ? 'timeout' : /^HTTP \d{3}$/.test(error.message) ? error.message : 'invalid_output_or_request';
-      console.warn(`Deepgram study transcript failed: ${reason}; trying Gemini`);
+      console.warn(`ElevenLabs study transcript failed: ${reason}; trying Gemini`);
     }
   }
   const start = await google('upload_start', `${base}/upload/v1beta/files`, {

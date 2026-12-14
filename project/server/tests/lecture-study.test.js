@@ -48,8 +48,8 @@ const quiz = {
 };
 const output = value => Response.json({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(value) }] } }] });
 
-function mockGemini(t, generate, deepgram) {
-  for (const [name, value] of [['GEMINI_API_KEY', 'test-only'], ['DEEPGRAM_API_KEY', deepgram && 'test-deepgram']]) {
+function mockGemini(t, generate, scribe) {
+  for (const [name, value] of [['GEMINI_API_KEY', 'test-only'], ['ELEVENLABS_API_KEY', scribe && 'test-scribe']]) {
     const previous = process.env[name];
     if (value) process.env[name] = value;
     else delete process.env[name];
@@ -61,7 +61,7 @@ function mockGemini(t, generate, deepgram) {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push(url);
-    if (url.startsWith('https://api.deepgram.com/')) return deepgram(url, options);
+    if (url.startsWith('https://api.elevenlabs.io/')) return scribe(url, options);
     if (url.endsWith('/upload/v1beta/files')) return new Response(null, { headers: { 'x-goog-upload-url': base + '/upload/mock' } });
     if (url.endsWith('/upload/mock')) return Response.json({ file });
     if (options.method === 'DELETE') return new Response(null, { status: 204 });
@@ -169,40 +169,68 @@ test('repairs only missing index windows after the job is retried', { timeout: 3
   assert.deepEqual(JSON.parse(completed[0].params[2]), chapters);
 });
 
-test('Deepgram sends the audio once and hands the timed transcript to Gemini as text', { timeout: 3000 }, async t => {
+test('Scribe sends the audio once, uses Arabic word timings, and cleans up the provider copy', { timeout: 3000 }, async t => {
   const audio = Buffer.from('mock audio');
   const calls = mockGemini(t, ([part]) => {
     assert.equal(part.fileData, undefined);
     assert.match(part.text, /"start":60,"text":"الخاتمة"/);
     return output({ chapters: [{ title: 'الخاتمة', segmentId: 4 }] });
-  }, (url, options) => {
-    assert.match(url, /model=nova-3&language=ar/);
-    assert.match(url, /mip_opt_out=true/);
-    assert.deepEqual(options.body, audio);
-    assert.equal(options.headers.Authorization, 'Token test-deepgram');
+  }, async (url, options) => {
+    assert.equal(options.headers['xi-api-key'], 'test-scribe');
     assert.ok(options.signal instanceof AbortSignal);
+    if (options.method === 'DELETE') {
+      assert.equal(url, 'https://api.elevenlabs.io/v1/speech-to-text/transcripts/test-transcript');
+      return new Response(null, { status: 204 });
+    }
+    assert.equal(url, 'https://api.elevenlabs.io/v1/speech-to-text');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.body.get('model_id'), 'scribe_v3');
+    assert.equal(options.body.get('language_code'), 'ara');
+    assert.equal(options.body.get('timestamps_granularity'), 'word');
+    assert.equal(options.body.get('tag_audio_events'), 'false');
+    const uploaded = options.body.get('file');
+    assert.equal(uploaded.type, 'audio/mpeg');
+    assert.deepEqual(Buffer.from(await uploaded.arrayBuffer()), audio);
     return Response.json({
-      metadata: { duration: 75 },
-      results: { channels: [{ alternatives: [{ words: [
-        { word: 'المقدمة', start: 2.1, end: 3 },
-        { word: 'الخاتمة', start: 68.1, end: 69 },
-      ] }] }] },
+      audio_duration_secs: 75,
+      transcription_id: 'test-transcript',
+      words: [
+        { type: 'word', text: 'المقدمة', start: 2.1, end: 3 },
+        { type: 'spacing', text: ' ' },
+        { type: 'audio_event', text: '(صوت)', start: 43, end: 44 },
+        { type: 'word', text: 'الخاتمة', start: 68.1, end: 69 },
+      ],
     });
   });
   const updates = await runJob({ target: 'chapters' }, sql => sql.includes('jsonb_set'), [], audio);
   assert.deepEqual(updates[0].params[2].segments[2], { start: 40, end: 60, text: '' });
   assert.deepEqual(JSON.parse(updates[1].params[2]), [{ title: 'الخاتمة', seconds: 60 }]);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
-test('falls back to Gemini audio when Deepgram is unavailable', { timeout: 3000 }, async t => {
+test('falls back to Gemini audio when Scribe is unavailable, times out, or returns incomplete coverage', { timeout: 3000 }, async t => {
+  const rate = 8000;
+  const size = rate * 120 * 2;
+  const audio = Buffer.alloc(44 + size);
+  audio.write('RIFF', 0); audio.writeUInt32LE(36 + size, 4); audio.write('WAVEfmt ', 8);
+  audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22);
+  audio.writeUInt32LE(rate, 24); audio.writeUInt32LE(rate * 2, 28);
+  audio.writeUInt16LE(2, 32); audio.writeUInt16LE(16, 34); audio.write('data', 36); audio.writeUInt32LE(size, 40);
+  const failures = [
+    () => new Response(null, { status: 503 }),
+    () => { throw new DOMException('Mock timeout', 'TimeoutError'); },
+    () => Response.json({ words: [{ type: 'word', text: 'المقدمة', start: 2.1, end: 3 }] }),
+  ];
   const calls = mockGemini(t, parts => parts[0].fileData
-    ? output({ segments })
-    : output({ chapters: indexedChapters }), () => new Response(null, { status: 503 }));
-  const updates = await runJob({ target: 'chapters' }, sql => sql.includes('jsonb_set'));
-  assert.deepEqual(updates[0].params[2], transcript);
-  assert.equal(calls.filter(url => url.startsWith('https://api.deepgram.com/')).length, 1);
-  assert.equal(calls.filter(url => url.endsWith('/upload/mock')).length, 1);
+    ? output({ segments: segments.slice(0, 2) })
+    : output({ chapters: [indexedChapters[0]] }), () => failures.shift()());
+
+  for (let i = 0; i < 3; i++) {
+    const updates = await runJob({ target: 'chapters' }, sql => sql.includes('jsonb_set'), [], audio);
+    assert.equal(updates[0].params[2].duration, 120);
+  }
+  assert.equal(calls.filter(url => url === 'https://api.elevenlabs.io/v1/speech-to-text').length, 3);
+  assert.equal(calls.filter(url => url.endsWith('/upload/mock')).length, 3);
 });
 
 test('index-only regeneration preserves the remaining content and reuses the transcript', { timeout: 3000 }, async t => {
