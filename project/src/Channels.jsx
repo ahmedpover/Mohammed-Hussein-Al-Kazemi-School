@@ -1,7 +1,7 @@
 import SchoolSelect from './SchoolSelect.jsx';
 import { useMotionState } from './motion.js';
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, BarChart3, BookOpen, CheckCircle2, FileText, Hash, Headphones, ImagePlus, MessageSquare, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
+import { ArrowRight, BarChart3, BookOpen, CheckCircle2, FileText, Hash, Headphones, ImagePlus, MessageSquare, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
 import ChannelMembers from './ChannelMembers.jsx';
 import './channels.css';
 
@@ -64,17 +64,26 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
       </>}
     </> : <>
       {!isTeacher && !isAdmin && <form className="channel-search" onSubmit={event => { event.preventDefault(); setLookedUp(search.trim().replace(/^@/, '').toLowerCase()); }}><label htmlFor="channel-handle-search">البحث بمعرّف القناة</label><div><Hash size={19} /><input id="channel-handle-search" dir="ltr" value={search} onChange={event => { setSearch(event.target.value); setLookedUp(''); }} placeholder="مثال: fiqh_stage1" autoComplete="off" /><button className="primary-button" type="submit"><Search size={17} /> بحث</button></div></form>}
-      {!isTeacher && lookedUp && <div className="channel-results"><h3>نتيجة البحث</h3>{found ? <ChannelCard channel={found} joined={joined.includes(found.id)} onOpen={() => setActiveId(found.id)} onJoin={() => onJoin(found.id)} /> : <div className="channel-empty"><Search size={24} /><p>لا توجد قناة بهذا المعرّف. تأكد من كتابته كما أعطاك الأستاذ.</p></div>}</div>}
+      {!isTeacher && lookedUp && <div className="channel-results"><h3>نتيجة البحث</h3>{found ? <ChannelRow channel={found} joined={joined.includes(found.id)} onOpen={() => setActiveId(found.id)} onJoin={() => onJoin(found.id)} /> : <div className="channel-empty"><Search size={24} /><p>لا توجد قناة بهذا المعرّف. تأكد من كتابته كما أعطاك الأستاذ.</p></div>}</div>}
       <div className="channel-list-head"><h3>{isAdmin ? 'جميع القنوات' : isTeacher ? 'قنوات المواد' : 'قنواتي'}</h3><span>عدد القنوات: {mine.length}</span></div>
-      {mine.length ? <div className="channel-grid">{mine.map(channel => <ChannelCard key={channel.id} channel={channel} joined={joined.includes(channel.id)} teacher={isTeacher || isAdmin || isRep} onOpen={() => setActiveId(channel.id)} />)}</div> : <div className="channel-empty"><Users size={27} /><p>{isAdmin ? 'لا توجد قنوات بعد.' : isTeacher ? 'لم تنشئ قناة بعد. ابدأ بقناة لمادة تدرّسها.' : 'لم تنضم إلى أي قناة بعد. ابحث عن معرّف قناة المادة.'}</p></div>}
+      {mine.length ? <div className="channel-grid">{mine.map(channel => <ChannelRow key={channel.id} channel={channel} onOpen={() => setActiveId(channel.id)} />)}</div> : <div className="channel-empty"><Users size={27} /><p>{isAdmin ? 'لا توجد قنوات بعد.' : isTeacher ? 'لم تنشئ قناة بعد. ابدأ بقناة لمادة تدرّسها.' : 'لم تنضم إلى أي قناة بعد. ابحث عن معرّف قناة المادة.'}</p></div>}
     </>}
     {editOpen && active && <EditChannel channel={active} channels={channels} onClose={() => setEditOpen(false)} onSave={async data => { await onUpdate(active,data); setEditOpen(false); }} />}
     {createOpen && <CreateChannel channels={channels} isAdmin={isAdmin} teachers={channelTeachers} allowedSubjects={allowedSubjects} teachersError={teachersError} onClose={() => setCreateOpen(false)} onCreate={async channel => { const id = await onCreate(channel); setCreateOpen(false); setActiveId(id || channel.id); }} />}
   </div>;
 }
 
-function ChannelCard({ channel, joined, teacher, onOpen, onJoin }) {
-  return <article className="channel-card"><div className="channel-card-icon"><BookOpen size={21} /></div><div className="channel-card-info"><span className="channel-subject">{subjectName(channel.subject)} · {channel.book || 'لم يُذكر الكتاب'}</span><h4>{channel.name}</h4><code dir="ltr">@{channel.handle}</code></div><div className="channel-card-bottom"><span>عدد المنشورات: {channel.posts?.length ?? channel.postCount ?? 0}</span>{onJoin && !joined ? <button onClick={onJoin}>انضمام <Plus size={16} /></button> : <button onClick={onOpen}>{teacher ? 'إدارة القناة' : 'دخول القناة'} <ArrowLeft size={16} /></button>}</div></article>;
+function ChannelRow({ channel, joined, onOpen, onJoin }) {
+  return <article className="channel-list-item">
+    <button type="button" className="channel-list-open" onClick={onOpen}>
+      <span className="channel-card-icon" aria-hidden="true"><BookOpen size={20} /></span>
+      <span className="channel-list-copy">
+        <strong>{channel.name}</strong>
+        <span className="channel-list-meta">{subjectName(channel.subject)} <bdi dir="ltr">@{channel.handle}</bdi></span>
+      </span>
+    </button>
+    {onJoin && !joined && <button type="button" className="channel-list-join" onClick={onJoin}>انضمام <Plus size={16} /></button>}
+  </article>;
 }
 
 function EditChannel({channel,channels,onClose,onSave}) {

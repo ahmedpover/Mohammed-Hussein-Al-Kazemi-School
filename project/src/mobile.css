@@ -25,7 +25,7 @@
  .app .icon-button,.app .channel-delete{min-width:44px;min-height:44px}
  .app :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px;max-width:100%;min-width:0}
  .app :is(h2,h3,h4,p,strong,small,code,.lecture-main span,.welcome-kicker){overflow-wrap:anywhere}
- .app :is(.section-block,.account-card,.channel-card,.channel-search,.channel-composer,.channel-post){padding:18px;min-width:0;max-width:100%}
+ .app :is(.section-block,.account-card,.channel-search,.channel-composer,.channel-post){padding:18px;min-width:0;max-width:100%}
  .cloud-app .page-heading{margin-bottom:20px}
  .cloud-app .page-heading h2{font-size:28px}
  .cloud-app .welcome-banner{padding:22px;min-height:0;gap:12px}
@@ -48,7 +48,7 @@
  .app :is(.cloud-admin,.admin-students,.lecture-stack,.channel-feed,.channel-results){min-width:0}
  .app :is(.cloud-admin,.admin-students,.channel-feed,.channel-results){grid-template-columns:minmax(0,1fr)}
  .app .brand strong,.app .brand span{white-space:normal}
- .app .channel-card code,.app .channel-cover code{max-width:100%}
+ .app .channel-cover code{max-width:100%}
  .app .modal-head>div{min-width:0}
  .app .modal-head>.icon-button{flex-shrink:0}
  .app .cloud-files input{width:100%;font-size:14px}
@@ -63,11 +63,9 @@
  .app .channel-search>div{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;min-width:0}
  .app .channel-search input{width:100%;min-width:0}
  .app .channel-search button{grid-column:1 / -1;width:100%;min-width:0}
- .app .channel-grid{grid-template-columns:minmax(0,1fr)}
  .app .channel-cover{align-items:flex-start;padding:18px;gap:12px}
  .app .channel-cover>div{min-width:0}
  .app .channel-cover h3{font-size:26px}
- .app .channel-card-bottom{flex-wrap:wrap;gap:10px}
  .app .channel-post-top>div:nth-child(2){min-width:0}
  .app .channel-list-head,.app .channel-posts-head{flex-wrap:wrap}
  .app .channel-composer-bottom{flex-direction:column;align-items:stretch}
@@ -90,25 +88,43 @@
 /* Mobile-first navigation update: visible only for signed-in cloud accounts. */
 .mobile-bottom-nav{display:none}
 @media(max-width:800px){
- .cloud-app{--mobile-nav-height:76px;min-width:0;overflow-x:clip}
- .cloud-app .mobile-bottom-nav{position:fixed;bottom:0;right:0;left:0;z-index:25;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;min-height:calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));padding:5px max(6px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -5px 20px rgba(0,0,0,.08)}
- .cloud-app .mobile-bottom-link{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:55px;min-width:0;padding:4px 1px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:11px;font-weight:700;line-height:1.5;cursor:pointer}
+ .cloud-app{--mobile-nav-height:68px;--mobile-nav-gap:10px;--mobile-nav-clearance:calc(var(--mobile-nav-height) + var(--mobile-nav-gap) + env(safe-area-inset-bottom, 0px));min-width:0;overflow-x:clip}
+ .cloud-app .mobile-bottom-nav{
+  position:fixed;
+  bottom:calc(var(--mobile-nav-gap) + env(safe-area-inset-bottom, 0px));
+  right:max(12px,env(safe-area-inset-right));
+  left:max(12px,env(safe-area-inset-left));
+  z-index:25;
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  align-items:stretch;
+  box-sizing:border-box;
+  height:var(--mobile-nav-height);
+  max-width:530px;
+  margin-inline:auto;
+  padding:5px 7px;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:30px;
+  box-shadow:0 6px 22px #0002;
+ }
+ .cloud-app .mobile-bottom-link{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:0;min-width:0;padding:3px 1px;border:0;border-radius:23px;background:transparent;color:var(--muted);font-size:11px;font-weight:700;line-height:1.5;cursor:pointer}
  .cloud-app .mobile-bottom-link.active{color:var(--teal);background:var(--surface-soft)}
  .cloud-app .mobile-bottom-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;height:24px}
  .cloud-app .mobile-bottom-label{max-width:100%;white-space:normal;text-align:center;text-wrap:balance}
  .cloud-app .mobile-unread-dot{position:absolute;top:-2px;right:-6px;width:9px;height:9px;border-radius:50%;background:#b84d39;border:2px solid var(--surface)}
- .cloud-app .main-content{padding-bottom:calc(105px + env(safe-area-inset-bottom))}
- .cloud-app .toast{bottom:calc(var(--mobile-nav-height) + 12px + env(safe-area-inset-bottom))}
+ .cloud-app .main-content{padding-bottom:calc(var(--mobile-nav-clearance) + 22px)}
+ .cloud-app .toast{bottom:calc(var(--mobile-nav-clearance) + 10px)}
  .cloud-app .topbar{background:var(--surface)}
  .cloud-app .topbar-title{min-width:0;white-space:normal;font-size:clamp(12px,3.8vw,16px)}
  .cloud-app .topbar-start{flex:1;min-width:0}
  .cloud-app .page-heading h2{font-size:clamp(24px,7vw,30px);line-height:1.35}
  .app :is(.cloud-lecture-form,.cloud-invite-form,.account-delete) input[type=file]{width:100%;max-width:100%}
  .app :is(.cloud-lecture-form,.cloud-invite-form) textarea{width:100%}
- .app :is(.cloud-admin,.admin-students,.channel-card,.channel-post,.channel-composer,.section-block){overflow-wrap:anywhere}
+ .app :is(.cloud-admin,.admin-students,.channel-post,.channel-composer,.section-block){overflow-wrap:anywhere}
  .app :is(.primary-button,.secondary-button,.outline-button,.back-button,.text-button,.row-action,.channel-home-link){overflow-wrap:normal;word-break:normal}
  .app :is(.primary-button,.secondary-button,.outline-button,.back-button,.text-button,.row-action)>svg{flex-shrink:0}
- .app :is(.modal,.account-card,.channel-card,.channel-composer,.channel-post){box-sizing:border-box}
+ .app :is(.modal,.account-card,.channel-composer,.channel-post){box-sizing:border-box}
  .app .modal{width:min(100%,calc(100vw - 20px));max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
  .app .section-head>.primary-button{width:100%;justify-content:center}
 }
