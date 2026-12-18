@@ -474,3 +474,39 @@
   font-weight: 700;
   cursor: pointer;
 }
+
+.student-channel { display: grid; gap: 14px; min-width: 0; }
+.student-channel-head { display: flex; align-items: center; gap: 8px; }
+.student-channel-back {
+  display: grid; place-items: center; flex: 0 0 44px; height: 44px;
+  padding: 0; border: 0; border-radius: 10px; background: var(--surface-soft); color: var(--teal);
+}
+.student-channel-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.student-channel-title h2 { margin: 0; font-size: clamp(17px, 4vw, 22px); line-height: 1.5; }
+.student-channel-title span { color: var(--muted); font-size: 12px; }
+.student-channel-info { position: relative; flex: none; }
+.student-channel-info summary { cursor: pointer; color: var(--teal); font-size: 12px; padding-block: 12px; }
+.student-channel-info-panel {
+  display: grid; gap: 8px; position: absolute; z-index: 5; inset-inline-end: 0; top: 100%;
+  width: min(210px, 70vw); padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); overflow-wrap: anywhere; box-shadow: 0 5px 18px #0002;
+}
+.student-channel-switch {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+  padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.student-channel-switch button {
+  min-height: 44px; padding: 4px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--muted); font-weight: 700;
+}
+.student-channel-switch button[aria-pressed="true"] { background: var(--surface-soft); color: var(--teal); }
+.student-channel-lectures { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.student-channel-lectures button {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 52px; padding: 8px 12px; text-align: start; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--surface); color: var(--ink);
+}
+.student-channel-lectures svg { flex: none; color: var(--teal); }
+.student-channel-lecture-title { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.student-channel-lecture-title small { color: var(--muted); }
+.student-channel .quiet-empty { margin-block: 8px; }
