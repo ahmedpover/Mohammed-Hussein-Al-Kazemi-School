@@ -65,3 +65,18 @@
 .multi-account-item small {font-size:.78rem;overflow-wrap:anywhere;}
 .multi-account-form {margin-top:1rem;display:grid;gap:.75rem;}
 .multi-account-form .account-card {max-width:100%;}
+
+.teacher-code-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.teacher-code-form .modal-actions { margin-top: 8px; }
+.teacher-visible-code {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--teal);
+  overflow-wrap: anywhere;
+}

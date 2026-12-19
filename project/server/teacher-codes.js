@@ -1,4 +1,4 @@
-import { randomBytes, scrypt } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const derive = promisify(scrypt);
@@ -18,6 +18,7 @@ export async function installTeacherCodeSchema(pool) {
         singleton boolean PRIMARY KEY CHECK (singleton), salt text NOT NULL
       );
       ALTER TABLE invites ADD COLUMN IF NOT EXISTS login_code_hash text;
+      ALTER TABLE invites ADD COLUMN IF NOT EXISTS login_code_sealed text;
       CREATE UNIQUE INDEX IF NOT EXISTS invites_login_code_unique ON invites(login_code_hash);
     `);
     await client.query('INSERT INTO teacher_code_settings VALUES (true,$1) ON CONFLICT DO NOTHING', [randomBytes(32).toString('hex')]);
@@ -46,5 +47,35 @@ export async function installTeacherCodeSchema(pool) {
     throw error;
   } finally {
     client.release();
+  }
+}
+
+function displayKey() {
+  const key = process.env.TEACHER_CODE_DISPLAY_KEY;
+  return /^[0-9a-f]{64}$/i.test(key ?? '') ? Buffer.from(key, 'hex') : null;
+}
+
+export function sealTeacherCode(code, loginHash) {
+  const key = displayKey();
+  if (!key) return null;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(loginHash));
+  const data = Buffer.concat([cipher.update(code, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64url');
+}
+
+export function openTeacherCode(sealed, loginHash) {
+  const key = displayKey();
+  if (!key || !sealed || !loginHash) return null;
+  const value = Buffer.from(sealed, 'base64url');
+  if (value.length < 34) return null;
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', key, value.subarray(0, 12));
+    decipher.setAAD(Buffer.from(loginHash));
+    decipher.setAuthTag(value.subarray(12, 28));
+    return Buffer.concat([decipher.update(value.subarray(28)), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
   }
 }

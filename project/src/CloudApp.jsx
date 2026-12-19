@@ -170,11 +170,18 @@ function TeacherManagement({ invites, onSave }) {
   const [editing, setEditing] = useState(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
-  const [savedCode, setSavedCode] = useState(null);
+  const [visibleCodes, setVisibleCodes] = useState({});
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    api('/admin/teacher-codes', { signal: controller.signal })
+      .then(setVisibleCodes)
+      .catch(cause => { if (!controller.signal.aborted) setLoadError(cause.message); });
+    return () => controller.abort();
+  }, []);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   function open(teacher) {
-    setSavedCode(null);
     setEditing(teacher || {});
     setName(teacher?.name || '');
     setCode('');
@@ -186,7 +193,12 @@ function TeacherManagement({ invites, onSave }) {
     setError('');
     try {
       await onSave({ teacherId: editing.id, name, code });
-      if (code.trim()) setSavedCode({ name: name.trim(), code: code.trim() });
+      try {
+        setVisibleCodes(await api('/admin/teacher-codes'));
+        setLoadError('');
+      } catch (cause) {
+        setLoadError(cause.message);
+      }
       setEditing(null);
       setCode('');
     } catch (cause) {
@@ -198,14 +210,14 @@ function TeacherManagement({ invites, onSave }) {
   return <section className="section-block">
     <div className="section-head"><h3>الأساتذة المعتمدون</h3><button type="button" className="primary-button" disabled={busy} onClick={() => open()}><Plus size={17} /> إضافة أستاذ</button></div>
     {invites.length ? <div className="lecture-stack">{invites.map(teacher => <article className="lecture-row" key={teacher.id}>
-      <div className="lecture-main"><strong>{teacher.name}</strong></div>
+      <div className="lecture-main"><strong>{teacher.name}</strong>
+        {visibleCodes[teacher.id] ? <code className="teacher-visible-code" dir="ltr">{visibleCodes[teacher.id]}</code>
+          : <small>{teacher.hasCode ? 'أعد حفظ الرمز لعرضه' : 'لم يُعيّن رمز'}</small>}
+      </div>
       <button type="button" className="row-action" disabled={busy} onClick={() => open(teacher)}>{teacher.hasCode ? 'تغيير الرمز' : 'تعيين الرمز'}</button>
     </article>)}</div> : <p className="quiet-empty">لم يُضف أي أستاذ بعد.</p>}
-    {savedCode && <p className="account-notice" role="status">
-      {savedCode.name} <bdi dir="ltr">{savedCode.code}</bdi>
-      <button type="button" className="text-button" onClick={() => setSavedCode(null)}>إخفاء الرمز</button>
-    </p>}
-    {editing && <form className="cloud-invite-form" onSubmit={submit}>
+    {loadError && <p role="alert" className="form-error">{loadError}</p>}
+    {editing && <form className="cloud-invite-form teacher-code-form" onSubmit={submit}>
       <label>اسم الأستاذ<input value={name} onChange={event => setName(event.target.value)} maxLength={70} required /></label>
       <label>رمز الدخول<input dir="ltr" type="text" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} minLength={6} maxLength={20} required={!editing.hasCode} autoComplete="off" /></label>
       {error && <p role="alert" className="form-error">{error}</p>}
