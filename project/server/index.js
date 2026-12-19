@@ -43,6 +43,7 @@ const wrap = handler => async (req,res,next) => { try { await handler(req,res,ne
 const authLimit = rateLimit({ windowMs: 15*60*1000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
 app.use('/api/auth/login', authLimit);
 app.use('/api/auth/register', authLimit);
+app.use('/api/auth/teacher-recovery', authLimit);
 app.use('/api/auth', (req,res,next) => { if (req.method !== 'GET') { const origin=req.get('origin'); if (origin && origin !== `${req.protocol}://${req.get('host')}` && origin !== process.env.PUBLIC_ORIGIN) return next(fail(403,'مصدر الطلب غير مسموح.')); } next(); });
 app.use('/api', (req,res,next) => { if (req.method !== 'GET' && req.method !== 'HEAD') { const origin=req.get('origin'); if (origin && origin !== `${req.protocol}://${req.get('host')}` && origin !== process.env.PUBLIC_ORIGIN) return next(fail(403,'مصدر الطلب غير مسموح.')); } next(); });
 function namedCookie(req,name) { return String(req.headers.cookie || '').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1); }
@@ -70,6 +71,8 @@ async function session(res,userId) { const token=randomBytes(32).toString('hex')
 async function init() {
  if(!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
  await query(`CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY,email text UNIQUE NOT NULL,name text NOT NULL,password_hash text NOT NULL,role text NOT NULL DEFAULT 'student',created_at timestamptz DEFAULT now());
+ ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_hash text;
+ ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_expires_at timestamptz;
  CREATE TABLE IF NOT EXISTS sessions(token_hash text PRIMARY KEY,user_id uuid REFERENCES users(id) ON DELETE CASCADE,expires_at timestamptz NOT NULL);
  CREATE TABLE IF NOT EXISTS device_accounts(device_hash text NOT NULL,user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,expires_at timestamptz NOT NULL,PRIMARY KEY(device_hash,user_id));
  CREATE TABLE IF NOT EXISTS device_push_endpoints(device_hash text NOT NULL,endpoint text NOT NULL,PRIMARY KEY(device_hash,endpoint));
@@ -184,6 +187,48 @@ app.post('/api/auth/login',wrap(async(req,res)=>{
    if(!invite[0]?.active)throw fail(403,'حساب الممثل غير مفعّل، راجع الإدارة.');
  }
  await addDeviceAccount(req,res,account.id); await session(res,account.id); res.json({ok:true});
+}));
+app.post('/api/admin/teacher-recovery', requireUser, wrap(async (req, res) => {
+ admin(req);
+ const email = emailKey(req.body?.email);
+ const code = randomBytes(18).toString('base64url');
+ const { rowCount } = await query(`
+   UPDATE users SET recovery_hash=$2, recovery_expires_at=now()+interval '30 minutes'
+   WHERE email=$1 AND role='teacher'
+     AND EXISTS (SELECT 1 FROM invites WHERE email=$1 AND active=true)
+ `, [email, digestToken(code)]);
+ if (!rowCount) throw fail(404, 'لا يوجد حساب أستاذ مفعّل بهذا البريد.');
+ res.set('Cache-Control', 'no-store').json({ code });
+}));
+
+app.post('/api/auth/teacher-recovery', wrap(async (req, res) => {
+ const email = emailKey(req.body?.email);
+ const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+ const password = req.body?.password;
+ if (!/^[A-Za-z0-9_-]{24}$/.test(code) || typeof password !== 'string' || password.length < 10 || password.length > 128) {
+   throw fail(400, 'أدخل رمز الاستعادة وكلمة مرور جديدة من ١٠ إلى ١٢٨ حرفًا.');
+ }
+ const passwordHash = await hash(password);
+ const client = await pool.connect();
+ try {
+   await client.query('BEGIN');
+   const { rows } = await client.query(`
+     UPDATE users SET password_hash=$3, recovery_hash=NULL, recovery_expires_at=NULL
+     WHERE email=$1 AND role='teacher' AND recovery_hash=$2 AND recovery_expires_at>now()
+       AND EXISTS (SELECT 1 FROM invites WHERE email=$1 AND active=true)
+     RETURNING id
+   `, [email, digestToken(code), passwordHash]);
+   if (!rows.length) throw fail(400, 'رمز الاستعادة غير صحيح أو انتهت صلاحيته.');
+   await client.query('DELETE FROM sessions WHERE user_id=$1', [rows[0].id]);
+   await client.query('DELETE FROM device_accounts WHERE user_id=$1', [rows[0].id]);
+   await client.query('COMMIT');
+ } catch (error) {
+   await client.query('ROLLBACK');
+   throw error;
+ } finally {
+   client.release();
+ }
+ res.set('Cache-Control', 'no-store').json({ ok: true });
 }));
 installAccountProfileRoutes(app, { query, requireUser, wrap, fail, admin });
 app.get('/api/auth/accounts',wrap(async(req,res)=>{

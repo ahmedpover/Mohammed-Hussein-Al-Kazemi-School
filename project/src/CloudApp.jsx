@@ -174,12 +174,30 @@ function TeacherManagement({ invites, onSave, onDelete }) {
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [recovery, setRecovery] = useState(null);
+  async function issueRecovery(item) {
+    setBusy(true);
+    setRecovery(null);
+    try {
+      const { code } = await json('/admin/teacher-recovery', 'POST', { email: item.email });
+      setRecovery({ email: item.email, code });
+    } catch (cause) {
+      setRecovery({ error: cause.message });
+    } finally {
+      setBusy(false);
+    }
+  }
   const [issuedCode, setIssuedCode] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const open = item => { setEditing(item ? (item.email || '') : null); setEmail(item?.email || ''); setName(item?.name || ''); setSubjects(item?.subjects?.join('، ') || ''); setActive(item?.active ?? true); setInviteCode(''); setError(''); };
   const submit = async e => { e.preventDefault(); setBusy(true); setError(''); try { const result = await onSave({ email, name, subjects: subjects.split(/[,،\n]/).map(s => s.trim()).filter(Boolean), active, inviteCode }); setIssuedCode(result?.inviteCode || ''); open(null); } catch (cause) { setError(cause.message); } finally { setBusy(false); } };
   const remove = async item => { if(await dialogs.prompt(`لحذف الأستاذ «${item.name}» وحسابه وقنواته ومحاضراته نهائيًا، اكتب بريده كما هو:\n${item.email}`, { label: 'بريد الأستاذ', action: 'حذف الأستاذ', danger: true })!==item.email)return;setBusy(true);setError('');try{await onDelete(item.email);setEditing(null);setIssuedCode('');}catch(cause){setError(cause.message);}finally{setBusy(false);} };
-  return <div className="cloud-admin"><section className="section-block"><div className="section-head"><div><h3>الأساتذة المعتمدون</h3><p>يستطيع الأستاذ التسجيل ببريده بعد إضافته هنا.</p></div><button className="primary-button" onClick={() => { setIssuedCode(''); open({}); }}><Plus size={17} /> إضافة أستاذ</button></div>{invites.length ? <div className="lecture-stack">{invites.map(item => <article className="lecture-row" key={item.email}><div className="round-icon mint"><Users size={20} /></div><div className="lecture-main"><strong>{item.name} {item.active ? '' : '· موقوف'}</strong><span dir="ltr">{item.email}</span><small>{item.subjects?.join('، ')}</small></div><button className="row-action" onClick={() => { setIssuedCode(''); open(item); }}>تعديل</button><button type="button" className="row-action danger-text" disabled={busy} onClick={() => remove(item)} aria-label={`حذف الأستاذ ${item.name}`}><Trash2 size={16} /> حذف</button></article>)}</div> : <p className="quiet-empty">لم تُضف أي أستاذ بعد.</p>}{issuedCode && <div className="account-notice" role="status">رمز دعوة الأستاذ الجديد: <code dir="ltr">{issuedCode}</code> — انسخه الآن وأعطه للأستاذ بصورة خاصة؛ لن يظهر مجددًا.</div>}</section>
+  return <div className="cloud-admin"><section className="section-block"><div className="section-head"><div><h3>الأساتذة المعتمدون</h3><p>يستطيع الأستاذ التسجيل ببريده بعد إضافته هنا.</p></div><button className="primary-button" onClick={() => { setIssuedCode(''); open({}); }}><Plus size={17} /> إضافة أستاذ</button></div>{invites.length ? <div className="lecture-stack">{invites.map(item => <article className="lecture-row" key={item.email}><div className="round-icon mint"><Users size={20} /></div><div className="lecture-main"><strong>{item.name} {item.active ? '' : '· موقوف'}</strong><span dir="ltr">{item.email}</span><small>{item.subjects?.join('، ')}</small></div>{item.active && <button type="button" className="row-action" disabled={busy} onClick={() => issueRecovery(item)}>رمز استعادة</button>}<button className="row-action" onClick={() => { setIssuedCode(''); open(item); }}>تعديل</button><button type="button" className="row-action danger-text" disabled={busy} onClick={() => remove(item)} aria-label={`حذف الأستاذ ${item.name}`}><Trash2 size={16} /> حذف</button></article>)}</div> : <p className="quiet-empty">لم تُضف أي أستاذ بعد.</p>}{recovery?.error && <p role="alert" className="form-error">{recovery.error}</p>}
+    {recovery?.code && <div className="account-notice" role="status">
+      رمز الاستعادة لحساب <bdi>{recovery.email}</bdi> <code dir="ltr">{recovery.code}</code>.
+      أرسله إلى الأستاذ بصورة خاصة. يُستخدم مرة واحدة خلال ٣٠ دقيقة.
+      <button type="button" className="text-button" onClick={() => setRecovery(null)}>إخفاء الرمز</button>
+    </div>}{issuedCode && <div className="account-notice" role="status">رمز دعوة الأستاذ الجديد: <code dir="ltr">{issuedCode}</code> — انسخه الآن وأعطه للأستاذ بصورة خاصة؛ لن يظهر مجددًا.</div>}</section>
     {editing !== null && <section className="section-block cloud-invite-form"><div className="section-head"><h3>{editing ? 'تعديل صلاحيات الأستاذ' : 'إضافة أستاذ'}</h3><button className="icon-button" onClick={() => setEditing(null)} aria-label="إغلاق"><X /></button></div><form onSubmit={submit}><label>اسم الأستاذ<input value={name} onChange={e => setName(e.target.value)} maxLength="70" required /></label><label>بريد الأستاذ<input value={email} onChange={e => setEmail(e.target.value)} dir="ltr" type="email" required readOnly={Boolean(editing)} /></label><label>المواد المعتمدة <small>افصل بينها بفاصلة</small><textarea value={subjects} onChange={e => setSubjects(e.target.value)} placeholder="الفقه، الأصول" required /></label><label>رمز دعوة الأستاذ <small>اكتب رمزًا من ١٢ حرفًا إنجليزيًا أو رقمًا على الأقل، أو اتركه فارغًا لإنشاء رمز تلقائي.</small><input dir="ltr" value={inviteCode} onChange={e => setInviteCode(e.target.value)} minLength="12" maxLength="64" pattern="[A-Za-z0-9_-]{12,64}" autoComplete="off" placeholder="اختياري" /></label><label className="cloud-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> الحساب فعّال</label>{error && <p role="alert" className="form-error">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setEditing(null)}>إلغاء</button><button className="primary-button" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ الأستاذ'}</button></div></form><p className="form-note">أعطِ الأستاذ بريده ورمز الدعوة بصورة خاصة؛ يختار كلمة مروره بنفسه.</p></section>}
   </div>;
 }
