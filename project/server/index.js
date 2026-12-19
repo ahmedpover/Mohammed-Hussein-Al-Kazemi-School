@@ -1,4 +1,4 @@
-import { installTeacherCodeSchema, normalizeTeacherCode } from './teacher-codes.js';
+import { installTeacherCodeSchema, normalizeTeacherCode, openTeacherCode, sealTeacherCode } from './teacher-codes.js';
 import { migrateStudentAccounts, registerStudent, findLoginAccount, installAccountProfileRoutes } from './student-accounts.js';
 import { installChannelMemberRoutes } from './channel-members.js';
 import { initLectureStudy, installLectureStudyRoutes, startLectureStudyWorker } from './lecture-study.js';
@@ -348,6 +348,18 @@ app.get('/api/channels/:id/posts',requireUser,wrap(async(req,res)=>{ const {rows
  const {rows:pollRows}=await query(`SELECT cp.post_id AS "postId",cp.question,cp.options,v.user_id AS "voterId",v.option_index AS "optionIndex" FROM channel_polls cp JOIN posts p ON p.id=cp.post_id LEFT JOIN channel_poll_votes v ON v.post_id=cp.post_id WHERE p.channel_id=$1`,[req.params.id]);
  const polls=new Map();for(const vote of pollRows){let poll=polls.get(vote.postId);if(!poll){poll={question:vote.question,options:vote.options,counts:vote.options.map(()=>0),total:0,myVote:null};polls.set(vote.postId,poll);}if(vote.voterId && Number.isInteger(vote.optionIndex) && poll.counts[vote.optionIndex]!==undefined){poll.counts[vote.optionIndex]++;poll.total++;if(vote.voterId===req.actor.id)poll.myVote=vote.optionIndex;}}
  res.json(rows.map(x=>({...x,imageUrl:x.hasImage?`/api/posts/${x.id}/image`:'',poll:polls.get(x.id)||null}))); }));
+app.get('/api/admin/teacher-codes', requireUser, wrap(async (req, res) => {
+ admin(req);
+ const { rows } = await query(`
+   SELECT u.id, i.login_code_hash, i.login_code_sealed
+   FROM invites i JOIN users u ON u.email=i.email AND u.role='teacher'
+   WHERE i.active AND i.login_code_sealed IS NOT NULL
+ `);
+ res.set('Cache-Control','private, no-store').json(Object.fromEntries(
+   rows.map(row => [row.id, openTeacherCode(row.login_code_sealed,row.login_code_hash)])
+ ));
+}));
+
 app.post('/api/admin/teacher-codes', requireUser, wrap(async (req, res) => {
  admin(req);
  const { teacherId, name } = req.body ?? {};
@@ -357,14 +369,16 @@ app.post('/api/admin/teacher-codes', requireUser, wrap(async (req, res) => {
    throw fail(400,'أدخل اسم الأستاذ ورمزًا من ٦ إلى ٢٠ رقمًا.');
  }
  const codeHash = code ? await hashTeacherCode(code) : null;
+ const sealedCode = codeHash ? sealTeacherCode(code,codeHash) : null;
+ if (codeHash && !sealedCode) throw fail(503,'عرض رمز الأستاذ يحتاج إلى تهيئة مفتاح التشفير على الخادم.');
  try {
    if (teacherId) {
      const result = await query(`
        WITH updated AS (
-         UPDATE invites i SET name=$2, login_code_hash=COALESCE($3,i.login_code_hash)
+         UPDATE invites i SET name=$2, login_code_hash=COALESCE($3,i.login_code_hash), login_code_sealed=COALESCE($4,i.login_code_sealed)
          FROM users u WHERE u.id=$1 AND u.role='teacher' AND i.email=u.email AND i.active RETURNING u.id
        ) UPDATE users SET name=$2 WHERE id IN (SELECT id FROM updated)
-     `, [teacherId,name.trim(),codeHash]);
+     `, [teacherId,name.trim(),codeHash,sealedCode]);
      if (!result.rowCount) throw fail(404,'حساب الأستاذ غير موجود.');
    } else {
      const teacher = id();
@@ -372,9 +386,9 @@ app.post('/api/admin/teacher-codes', requireUser, wrap(async (req, res) => {
        WITH created AS (
          INSERT INTO users(id,email,name,password_hash,role)
          VALUES($1,$2,$3,'','teacher') RETURNING email
-       ) INSERT INTO invites(email,name,subjects,active,login_code_hash)
-         SELECT email,$3,'[]'::jsonb,true,$4 FROM created
-     `, [teacher,`${teacher}@teachers.invalid`,name.trim(),codeHash]);
+       ) INSERT INTO invites(email,name,subjects,active,login_code_hash,login_code_sealed)
+         SELECT email,$3,'[]'::jsonb,true,$4,$5 FROM created
+     `, [teacher,`${teacher}@teachers.invalid`,name.trim(),codeHash,sealedCode]);
    }
  } catch (error) {
    if (error.constraint === 'invites_login_code_unique') throw fail(409,'هذا الرمز مستخدم لأستاذ آخر.');
