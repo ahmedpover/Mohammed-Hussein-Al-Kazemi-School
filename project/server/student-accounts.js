@@ -73,7 +73,7 @@ export async function findLoginAccount(query, body) {
   const value = byName ? identifier.trim().replace(/\s+/gu, ' ') : identifier.trim().toLowerCase();
   const { rows } = await query(byName
     ? `SELECT id,email,role,password_hash FROM users WHERE role='student' AND ${loginKey('name')}=${loginKey('$1::text')}`
-    : "SELECT id,email,role,password_hash FROM users WHERE role<>'student' AND email=$1", [value]);
+    : "SELECT id,email,role,password_hash FROM users WHERE role IN ('admin','representative') AND email=$1", [value]);
   return rows[0];
 }
 
@@ -128,7 +128,7 @@ export function installAccountProfileRoutes(app, { query, requireUser, wrap, fai
   app.get('/api/admin/accounts', requireUser, wrap(async (req, res) => {
     admin(req);
     const { rows } = await query(`
-      SELECT u.id,u.email,COALESCE(i.name,ri.name,u.name) AS name,u.role,g.name AS "groupName"
+      SELECT u.id,CASE WHEN u.role='teacher' THEN NULL ELSE u.email END AS email,COALESCE(i.name,ri.name,u.name) AS name,u.role,g.name AS "groupName"
       FROM users u LEFT JOIN invites i ON u.role='teacher' AND i.email=u.email
       LEFT JOIN representative_invites ri ON u.role='representative' AND ri.email=u.email
       LEFT JOIN student_group_members gm ON gm.student_id=u.id
