@@ -17,7 +17,7 @@ import Questions from './Questions.jsx';
 import Attendance from './Attendance.jsx';
 import AttendanceHistory from './AttendanceHistory.jsx';
 import Representatives from './Representatives.jsx';
-import { createChannel, updateChannel, createPost, createPoll, votePoll, formatDate, joinChannel, leaveChannel, removeChannel, removeLecture, removePost, saveInvite, saveLecture, loadData, loadPosts, deleteTeacher, loadChannelTeachers } from './cloudData.js';
+import { createChannel, updateChannel, createPost, createPoll, votePoll, formatDate, joinChannel, leaveChannel, removeChannel, removeLecture, removePost, saveLecture, loadData, loadPosts, loadChannelTeachers } from './cloudData.js';
 import { useSchoolNavigation } from './navigation.js';
 import { useSchoolResource } from './school-resource.js';
 import './cloud.css';
@@ -141,7 +141,8 @@ export default function CloudApp() {
   return <div className={`app cloud-app ${dark ? 'dark' : ''}`}><div className="workspace"><aside className="sidebar desktop-sidebar">{navigation}</aside>
     <div className="content-wrap"><header className="topbar"><div className="topbar-start"><MobileNavigation dark={dark} openInHistory={Boolean(route.drawer)} onOpen={() => open({ ...route, drawer: true })} onClose={() => close({ page })}>{navigation}</MobileNavigation><span className="topbar-title">{SCHOOL}</span></div><div className="topbar-end"><span className="demo-pill">حساب المدرسة</span><div className="avatar">{identity.name?.[0] || 'ح'}</div></div></header><main className="main-content">{!displayChannels.some(channel => channel.id === activeChannelId) && <div className="page-heading"><div><span className="overline">{role === 'admin' ? 'الإدارة' : role === 'teacher' ? 'الأستاذ' : role === 'representative' ? 'ممثل الشعبة' : 'الطالب'} / {title}</span><h2>{title}</h2></div></div>}{dataError && <div className="cloud-error" role="status">{dataError}<button type="button" className="text-button" onClick={refresh}>إعادة المحاولة</button></div>}{error && <div className="cloud-error" role="alert">{error}<button aria-label="إغلاق التنبيه" onClick={() => setError('')}><X size={17} /></button></div>}
       {page === 'home' && <>{<PushOptIn key={user.id} />}<div className="welcome-banner"><div><span className="welcome-kicker">مرحبًا، {identity.name}</span><h3>{role === 'admin' ? 'لوحة إدارة المدرسة' : role === 'teacher' ? 'موادك ومحاضراتك' : isRep ? 'قنواتك وتسجيل الحضور' : 'تابع موادك وقنواتك'}</h3><p>{role === 'admin' ? 'تابع الطلاب والأساتذة والقنوات والمحاضرات من حساب الإدارة.' : role === 'teacher' ? 'انشر الدروس والقنوات في المواد التي اعتمدتها الإدارة.' : isRep ? 'انضم للقنوات المطلوبة، وسجّل حضور طلاب شعبتك واعتمده.' : 'ابحث عن قناة أستاذك واطلع على المحاضرات المنشورة.'}</p><button onClick={() => navigate(role === 'admin' ? 'teachers' : role === 'teacher' ? 'lectures' : 'channels')}>{role === 'admin' ? 'إدارة الأساتذة' : role === 'teacher' ? 'محاضراتي' : 'قنوات المواد'}</button></div><div className="arch-motif" aria-hidden="true"><GraduationCap size={48} /></div></div>{role === 'teacher' && <p className="scope-note">المواد المعتمدة لك: {identity.subjects.join('، ') || 'لا توجد مادة مخصصة بعد'}</p>}<div className="cloud-shortcuts">{(role === 'admin' ? [['الأساتذة', 'teachers', Users], ['الطلاب', 'students', GraduationCap], ['القنوات', 'channels', MessagesSquare], ['المحاضرات', 'lectures', Headphones], ['الأسئلة والأجوبة', 'questions', FileText], ['الحضور والغياب','attendance',GraduationCap]] : isRep ? [['قنوات المواد','channels',MessagesSquare],['المحاضرات','lectures',Headphones],['تسجيل الحضور','attendance',GraduationCap], ['الأسئلة والأجوبة','questions',FileText]] : [['قنوات المواد', 'channels', MessagesSquare], ['المحاضرات', 'lectures', Headphones], ['الأسئلة والأجوبة', 'questions', FileText]]).map(([name, id, Icon]) => <button key={id} onClick={() => navigate(id)} className="channel-home-link"><Icon size={24} /><strong>{name}</strong></button>)}</div></>}
-      {page === 'teachers' && role === 'admin' && <TeacherManagement invites={invites} onSave={data => attempt(() => saveInvite(data), 'حُفظت بيانات الأستاذ')} onDelete={email => attempt(() => deleteTeacher(email,email), 'حُذف حساب الأستاذ ودعوته')} />}
+      {page === 'teachers' && role === 'admin' && <TeacherManagement invites={invites}
+        onSave={data => attempt(() => json('/admin/teacher-codes','POST',data), 'حُفظت بيانات الأستاذ')} />}
       {page === 'representatives' && role === 'admin' && <Representatives />}
       {page === 'account-names' && role === 'admin' && <AdminAccountProfiles onSaved={profileSaved} />}
       {page === 'students' && role === 'admin' && <AdminStudents channels={channels} onOpenAttendance={lessonId=>open({ page: 'attendance', attendanceLessonId: lessonId })} />}
@@ -159,29 +160,61 @@ export default function CloudApp() {
       {page === 'lectures' && (selectedLecture ? <LectureView key={selectedLecture} lecture={lectures.find(item => item.id === selectedLecture) || selectedLecture} onBack={() => close({ page: 'lectures' })} onPlay={setPlayingLecture} /> : <section className="section-block cloud-lectures"><div className="section-head"><div><h3>{isTeacher ? 'محاضراتي' : 'المواد والمحاضرات'}</h3><p>عدد المحاضرات: {listed.length}</p></div>{canPublishLectures && <button className="primary-button" onClick={() => { if (!lecturePublishChannels.length) { say(role === 'admin' ? 'لا توجد قنوات منشأة بعد. اطلب من أحد الأساتذة إنشاء قناة أولاً.' : isRep ? 'انضم إلى قناة أولًا لتتمكّن من نشر المحاضرات فيها.' : 'أنشئ قناة أولاً، ثم اخترها عند نشر المحاضرة.'); return; } setEditingLecture(null); }}><Plus size={17} /> إضافة محاضرة</button>}</div>{canPublishLectures && editingLecture !== undefined && <LectureForm initial={editingLecture} channels={lecturePublishChannels} onCancel={() => setEditingLecture(undefined)} onSave={async data => { await attempt(() => saveLecture(user, data, editingLecture, identity.name), 'حُفظت المحاضرة'); setEditingLecture(undefined); }} />}{listed.length ? <div className="lecture-stack">{listed.map(item => <article className="lecture-row" key={item.id}><div className="round-icon mint"><BookOpen size={21} /></div><button className="lecture-main" onClick={() => open({ page: 'lectures', lectureId: item.id })}><strong>{item.title}</strong><span>{item.channelName ? `${item.channelName} · ` : ''}{item.subject} · {item.book} · {item.date}</span></button>{((isTeacher && item.ownerId === user.id) || (role === 'admin' && item.ownerId === user.id) || (isRep && joined.includes(item.channelId))) && <><button className="row-action" onClick={() => setEditingLecture(item)}>تعديل</button><button className="row-action danger-text" onClick={async () => { if (await dialogs.confirm('حذف هذه المحاضرة؟', { action: 'حذف', danger: true })) attempt(() => removeLecture(item), 'حُذفت المحاضرة').catch(() => {}); }} aria-label="حذف المحاضرة"><Trash2 size={16} /></button></>}</article>)}</div> : <p className="quiet-empty">لا توجد محاضرات منشورة بعد.</p>}</section>)}
       {page === 'questions' && <Questions role={role} userId={user.id} />}
       {page === 'notifications' && role === 'student' && <Notifications items={notifications} onRefresh={refresh} />}
-      {page === 'account' && <section className="account-card">{<PushOptIn key={user.id} />}<span className="overline">حساب المدرسة</span><h3>{identity.name}</h3><p>{role === 'admin' ? 'مدير المدرسة' : role === 'teacher' ? 'أستاذ معتمد' : isRep ? 'ممثل شعبة' : 'طالب'}</p>{user.email && <p dir="ltr">{user.email}</p>}{role === 'student' && <StudentProfileSettings key={user.id} account={identity} onSaved={profileSaved} />}{(role === 'student' || isRep) && <AttendanceHistory />}{isTeacher && <p className="account-notice">المواد المعتمدة: {identity.subjects.join('، ')}</p>}{accountMenu}<button className="secondary-button" onClick={signOut}>إزالة الحساب الحالي من الجهاز</button>{role !== 'admin' && role !== 'representative' && <div className="account-delete"><h4>حذف الحساب نهائيًا</h4><p>{isTeacher ? 'سيُحذف حسابك وقنواتك ومنشوراتها ومحاضراتك وملفاتها ورمز دعوتك.' : 'سيُحذف حسابك وعضوياتك في القنوات وإشعاراتك.'} لا يمكن التراجع عن الحذف.</p>{!deletingAccount ? <button type="button" className="account-delete-button" onClick={() => setDeletingAccount(true)}>حذف حسابي</button> : <form onSubmit={removeMyAccount}><label htmlFor="delete-account-password">أدخل كلمة المرور للتأكيد</label><input id="delete-account-password" type="password" autoComplete="current-password" value={deletePassword} onChange={event=>setDeletePassword(event.target.value)} required /><div className="account-delete-actions"><button type="button" className="secondary-button" onClick={() => {setDeletingAccount(false);setDeletePassword('');}}>إلغاء</button><button className="account-delete-button" disabled={deleteBusy}>{deleteBusy ? 'جارٍ الحذف…' : 'تأكيد الحذف النهائي'}</button></div></form>}</div>}</section>}
+      {page === 'account' && <section className="account-card">{<PushOptIn key={user.id} />}<span className="overline">حساب المدرسة</span><h3>{identity.name}</h3><p>{role === 'admin' ? 'مدير المدرسة' : role === 'teacher' ? 'أستاذ معتمد' : isRep ? 'ممثل شعبة' : 'طالب'}</p>{user.email && <p dir="ltr">{user.email}</p>}{role === 'student' && <StudentProfileSettings key={user.id} account={identity} onSaved={profileSaved} />}{(role === 'student' || isRep) && <AttendanceHistory />}{isTeacher && <p className="account-notice">المواد المعتمدة: {identity.subjects.join('، ')}</p>}{accountMenu}<button className="secondary-button" onClick={signOut}>إزالة الحساب الحالي من الجهاز</button>{role !== 'admin' && role !== 'representative' && <div className="account-delete"><h4>حذف الحساب نهائيًا</h4><p>{isTeacher ? 'سيُحذف حسابك وقنواتك ومنشوراتها ومحاضراتك وملفاتها ورمز دخولك.' : 'سيُحذف حسابك وعضوياتك في القنوات وإشعاراتك.'} لا يمكن التراجع عن الحذف.</p>{!deletingAccount ? <button type="button" className="account-delete-button" onClick={() => setDeletingAccount(true)}>حذف حسابي</button> : <form onSubmit={removeMyAccount}><label htmlFor="delete-account-password">{isTeacher ? 'أدخل رمز الدخول للتأكيد' : 'أدخل كلمة المرور للتأكيد'}</label><input id="delete-account-password" type="password" autoComplete="current-password" value={deletePassword} onChange={event=>setDeletePassword(event.target.value)} required /><div className="account-delete-actions"><button type="button" className="secondary-button" onClick={() => {setDeletingAccount(false);setDeletePassword('');}}>إلغاء</button><button className="account-delete-button" disabled={deleteBusy}>{deleteBusy ? 'جارٍ الحذف…' : 'تأكيد الحذف النهائي'}</button></div></form>}</div>}</section>}
       <footer className="site-footer">{SCHOOL}</footer></main></div></div><nav className="mobile-bottom-nav" aria-label="التنقل السريع">{mobileTabs.map(([id, label, Icon]) => <button type="button" key={id} onClick={() => navigate(id)} aria-current={page === id ? 'page' : undefined} className={`mobile-bottom-link ${page === id ? 'active' : ''}`}><span className="mobile-bottom-icon"><Icon size={21} strokeWidth={page === id ? 2.5 : 1.9} />{id === 'notifications' && unread > 0 && <span className="mobile-unread-dot" aria-label={`عدد الإشعارات غير المقروءة: ${unread}`} />}</span><span className="mobile-bottom-label">{label.replace(/ \(.*\)/, '')}</span></button>)}</nav>{playingLecture && <LecturePlayer key={playingLecture.id} lecture={playingLecture} onClose={() => setPlayingLecture(null)} />}{toast && <div role="status" className="toast">{toast}</div>}</div>;
 }
 
 function Brand() { return <div className="brand"><div className="brand-icon"><BookOpen size={22} /></div><div><strong>مدرسة الشيخ محمد حسين</strong><span>الكاظمي</span></div></div>; }
 
-function TeacherManagement({ invites, onSave, onDelete }) {
-  const dialogs = useSchoolDialogs();
-  const [editing, setEditing] = useMotionState(null);
-  const [email, setEmail] = useState('');
+function TeacherManagement({ invites, onSave }) {
+  const [editing, setEditing] = useState(null);
   const [name, setName] = useState('');
-  const [subjects, setSubjects] = useState('');
-  const [active, setActive] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [savedCode, setSavedCode] = useState(null);
   const [error, setError] = useState('');
-  const [issuedCode, setIssuedCode] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
-  const open = item => { setEditing(item ? (item.email || '') : null); setEmail(item?.email || ''); setName(item?.name || ''); setSubjects(item?.subjects?.join('، ') || ''); setActive(item?.active ?? true); setInviteCode(''); setError(''); };
-  const submit = async e => { e.preventDefault(); setBusy(true); setError(''); try { const result = await onSave({ email, name, subjects: subjects.split(/[,،\n]/).map(s => s.trim()).filter(Boolean), active, inviteCode }); setIssuedCode(result?.inviteCode || ''); open(null); } catch (cause) { setError(cause.message); } finally { setBusy(false); } };
-  const remove = async item => { if(await dialogs.prompt(`لحذف الأستاذ «${item.name}» وحسابه وقنواته ومحاضراته نهائيًا، اكتب بريده كما هو:\n${item.email}`, { label: 'بريد الأستاذ', action: 'حذف الأستاذ', danger: true })!==item.email)return;setBusy(true);setError('');try{await onDelete(item.email);setEditing(null);setIssuedCode('');}catch(cause){setError(cause.message);}finally{setBusy(false);} };
-  return <div className="cloud-admin"><section className="section-block"><div className="section-head"><div><h3>الأساتذة المعتمدون</h3><p>يستطيع الأستاذ التسجيل ببريده بعد إضافته هنا.</p></div><button className="primary-button" onClick={() => { setIssuedCode(''); open({}); }}><Plus size={17} /> إضافة أستاذ</button></div>{invites.length ? <div className="lecture-stack">{invites.map(item => <article className="lecture-row" key={item.email}><div className="round-icon mint"><Users size={20} /></div><div className="lecture-main"><strong>{item.name} {item.active ? '' : '· موقوف'}</strong><span dir="ltr">{item.email}</span><small>{item.subjects?.join('، ')}</small></div><button className="row-action" onClick={() => { setIssuedCode(''); open(item); }}>تعديل</button><button type="button" className="row-action danger-text" disabled={busy} onClick={() => remove(item)} aria-label={`حذف الأستاذ ${item.name}`}><Trash2 size={16} /> حذف</button></article>)}</div> : <p className="quiet-empty">لم تُضف أي أستاذ بعد.</p>}{issuedCode && <div className="account-notice" role="status">رمز دعوة الأستاذ الجديد: <code dir="ltr">{issuedCode}</code> — انسخه الآن وأعطه للأستاذ بصورة خاصة؛ لن يظهر مجددًا.</div>}</section>
-    {editing !== null && <section className="section-block cloud-invite-form"><div className="section-head"><h3>{editing ? 'تعديل صلاحيات الأستاذ' : 'إضافة أستاذ'}</h3><button className="icon-button" onClick={() => setEditing(null)} aria-label="إغلاق"><X /></button></div><form onSubmit={submit}><label>اسم الأستاذ<input value={name} onChange={e => setName(e.target.value)} maxLength="70" required /></label><label>بريد الأستاذ<input value={email} onChange={e => setEmail(e.target.value)} dir="ltr" type="email" required readOnly={Boolean(editing)} /></label><label>المواد المعتمدة <small>افصل بينها بفاصلة</small><textarea value={subjects} onChange={e => setSubjects(e.target.value)} placeholder="الفقه، الأصول" required /></label><label>رمز دعوة الأستاذ <small>اكتب رمزًا من ١٢ حرفًا إنجليزيًا أو رقمًا على الأقل، أو اتركه فارغًا لإنشاء رمز تلقائي.</small><input dir="ltr" value={inviteCode} onChange={e => setInviteCode(e.target.value)} minLength="12" maxLength="64" pattern="[A-Za-z0-9_-]{12,64}" autoComplete="off" placeholder="اختياري" /></label><label className="cloud-check"><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> الحساب فعّال</label>{error && <p role="alert" className="form-error">{error}</p>}<div className="modal-actions"><button className="secondary-button" type="button" onClick={() => setEditing(null)}>إلغاء</button><button className="primary-button" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ الأستاذ'}</button></div></form><p className="form-note">أعطِ الأستاذ بريده ورمز الدعوة بصورة خاصة؛ يختار كلمة مروره بنفسه.</p></section>}
-  </div>;
+  const [busy, setBusy] = useState(false);
+  function open(teacher) {
+    setSavedCode(null);
+    setEditing(teacher || {});
+    setName(teacher?.name || '');
+    setCode('');
+    setError('');
+  }
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await onSave({ teacherId: editing.id, name, code });
+      if (code.trim()) setSavedCode({ name: name.trim(), code: code.trim() });
+      setEditing(null);
+      setCode('');
+    } catch (cause) {
+      setError(cause.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="section-block">
+    <div className="section-head"><h3>الأساتذة المعتمدون</h3><button type="button" className="primary-button" disabled={busy} onClick={() => open()}><Plus size={17} /> إضافة أستاذ</button></div>
+    {invites.length ? <div className="lecture-stack">{invites.map(teacher => <article className="lecture-row" key={teacher.id}>
+      <div className="lecture-main"><strong>{teacher.name}</strong></div>
+      <button type="button" className="row-action" disabled={busy} onClick={() => open(teacher)}>{teacher.hasCode ? 'تغيير الرمز' : 'تعيين الرمز'}</button>
+    </article>)}</div> : <p className="quiet-empty">لم يُضف أي أستاذ بعد.</p>}
+    {savedCode && <p className="account-notice" role="status">
+      {savedCode.name} <bdi dir="ltr">{savedCode.code}</bdi>
+      <button type="button" className="text-button" onClick={() => setSavedCode(null)}>إخفاء الرمز</button>
+    </p>}
+    {editing && <form className="cloud-invite-form" onSubmit={submit}>
+      <label>اسم الأستاذ<input value={name} onChange={event => setName(event.target.value)} maxLength={70} required /></label>
+      <label>رمز الدخول<input dir="ltr" type="text" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} minLength={6} maxLength={20} required={!editing.hasCode} autoComplete="off" /></label>
+      {error && <p role="alert" className="form-error">{error}</p>}
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => { setEditing(null); setCode(''); }}>إلغاء</button>
+        <button className="primary-button" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+      </div>
+    </form>}
+  </section>;
 }
 
 function LectureForm({ initial, channels, onSave, onCancel }) {

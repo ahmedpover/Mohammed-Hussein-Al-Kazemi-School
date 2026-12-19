@@ -1,3 +1,4 @@
+import { installTeacherCodeSchema, normalizeTeacherCode } from './teacher-codes.js';
 import { migrateStudentAccounts, registerStudent, findLoginAccount, installAccountProfileRoutes } from './student-accounts.js';
 import { installChannelMemberRoutes } from './channel-members.js';
 import { initLectureStudy, installLectureStudyRoutes, startLectureStudyWorker } from './lecture-study.js';
@@ -42,7 +43,9 @@ const query = (sql, args=[]) => pool.query(sql,args);
 const wrap = handler => async (req,res,next) => { try { await handler(req,res,next); } catch (error) { next(error); } };
 const authLimit = rateLimit({ windowMs: 15*60*1000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
 app.use('/api/auth/login', authLimit);
+app.use('/api/auth/teacher-login', rateLimit({ windowMs: 15*60*1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }));
 app.use('/api/auth/register', authLimit);
+app.use('/api/auth/account', authLimit);
 app.use('/api/auth', (req,res,next) => { if (req.method !== 'GET') { const origin=req.get('origin'); if (origin && origin !== `${req.protocol}://${req.get('host')}` && origin !== process.env.PUBLIC_ORIGIN) return next(fail(403,'مصدر الطلب غير مسموح.')); } next(); });
 app.use('/api', (req,res,next) => { if (req.method !== 'GET' && req.method !== 'HEAD') { const origin=req.get('origin'); if (origin && origin !== `${req.protocol}://${req.get('host')}` && origin !== process.env.PUBLIC_ORIGIN) return next(fail(403,'مصدر الطلب غير مسموح.')); } next(); });
 function namedCookie(req,name) { return String(req.headers.cookie || '').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1); }
@@ -58,7 +61,7 @@ async function addDeviceAccount(req,res,userId){
 }
 async function linkedAccounts(req, overrideToken){
  const token=overrideToken||deviceToken(req);if(!token)return [];
- const {rows}=await query(`SELECT u.id,u.name,u.email,u.role FROM device_accounts d JOIN users u ON u.id=d.user_id WHERE d.device_hash=$1 AND d.expires_at>now() AND (u.role NOT IN ('teacher','representative') OR (u.role='teacher' AND EXISTS(SELECT 1 FROM invites i WHERE i.email=u.email AND i.active)) OR (u.role='representative' AND EXISTS(SELECT 1 FROM representative_invites r WHERE r.email=u.email AND r.active))) ORDER BY u.name,u.email`,[digestToken(token)]);return rows;
+ const {rows}=await query(`SELECT u.id,u.name,CASE WHEN u.role='teacher' THEN NULL ELSE u.email END AS email,u.role FROM device_accounts d JOIN users u ON u.id=d.user_id WHERE d.device_hash=$1 AND d.expires_at>now() AND (u.role NOT IN ('teacher','representative') OR (u.role='teacher' AND EXISTS(SELECT 1 FROM invites i WHERE i.email=u.email AND i.active)) OR (u.role='representative' AND EXISTS(SELECT 1 FROM representative_invites r WHERE r.email=u.email AND r.active))) ORDER BY u.name,u.email`,[digestToken(token)]);return rows;
 }
 async function actor(req) { const token=cookie(req); if (!token) return null; const {rows}=await query(`SELECT u.id,u.email,u.name,u.role,i.name AS invited_name,i.subjects,i.active,gm.group_id AS "groupId" FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN invites i ON i.email=u.email LEFT JOIN student_group_members gm ON gm.student_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`,[digestToken(token)]); const user=rows[0]; if(!user) return null; if(user.role==='admin') return { ...user, role:'admin', subjects:[] }; if(user.role==='representative'){ const {rows:rep}=await query('SELECT group_id AS "groupId", active FROM representative_invites WHERE email=$1',[user.email]);if(!rep[0]?.active)return null;return {...user,role:'representative',groupId:rep[0].groupId,subjects:[]}; } if(user.role==='teacher' && user.invited_name && user.active) return {...user,role:'teacher',name:user.invited_name,subjects:user.subjects}; return {...user,role:'student',subjects:[]}; }
 const requireUser = wrap(async (req,res,next) => { req.actor=await actor(req); if(!req.actor) throw fail(401,'سجّل الدخول أولاً.'); next(); });
@@ -67,6 +70,7 @@ const teaches = (req,subject) => { if(req.actor.role!=='teacher' || !req.actor.s
 async function representativeCanManage(req,channelId){return canRepresentativeManageChannel(req.actor,channelId,query);}
 async function owner(req,table,resource) { const {rows}=await query(`SELECT * FROM ${table} WHERE id=$1`,[resource]); const item=rows[0]; if(!item) throw fail(404,'العنصر غير موجود.'); if(req.actor.role!=='admin') { const channelId=table==='lectures'?item.channel_id:item.id; if(!(await representativeCanManage(req,channelId))){if(item.owner_id!==req.actor.id) throw fail(403,'ليست لديك صلاحية على هذا العنصر.'); teaches(req,item.subject);} } return item; }
 async function session(res,userId) { const token=randomBytes(32).toString('hex'); await query('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval \'30 days\')',[digestToken(token),userId]); res.cookie('school_session',token,cookieOptions); }
+let hashTeacherCode;
 async function init() {
  if(!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
  await query(`CREATE TABLE IF NOT EXISTS users(id uuid PRIMARY KEY,email text UNIQUE NOT NULL,name text NOT NULL,password_hash text NOT NULL,role text NOT NULL DEFAULT 'student',created_at timestamptz DEFAULT now());
@@ -117,6 +121,7 @@ async function init() {
  WHERE u.role='representative' AND ri.active
  ON CONFLICT(student_id) DO UPDATE SET group_id=EXCLUDED.group_id`);
  await provisionAdmins({ query, hash, verify, id });
+ hashTeacherCode = await installTeacherCodeSchema(pool);
  await initQuestionTables(query);
  await initAttendanceTables(query);
  await initLectureStudy(query);
@@ -168,12 +173,21 @@ app.post('/api/auth/register',wrap(async(req,res)=>{
    return res.status(201).json({ok:true});
  }
  const email=emailKey(req.body.email), name=clean(req.body.name,70), password=req.body.password, inviteCode=String(req.body.inviteCode||'').trim(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!valid(name,70)||typeof password!=='string'||password.length<10||password.length>128) throw fail(400,'تحقق من البريد والاسم وكلمة مرور لا تقل عن ١٠ أحرف.'); try { let role; if(!inviteCode)throw fail(400,'سجّل كطالب بالاسم وكلمة المرور والشعبة، أو أدخل رمز الدعوة.');
- const {rows:teacherRows}=await query('SELECT code_hash,active FROM invites WHERE email=$1',[email]);
  const {rows:representativeRows}=await query('SELECT code_hash,active FROM representative_invites WHERE email=$1',[email]);
- if(teacherRows[0]?.active&&teacherRows[0].code_hash===digestToken(inviteCode))role='teacher';
- else if(representativeRows[0]?.active&&representativeRows[0].code_hash===digestToken(inviteCode))role='representative';
+ if(representativeRows[0]?.active&&representativeRows[0].code_hash===digestToken(inviteCode))role='representative';
  else throw fail(403,'رمز الدعوة غير صحيح.');
  const userId=id(); await query('INSERT INTO users(id,email,name,password_hash,role) VALUES($1,$2,$3,$4,$5)',[userId,email,name,await hash(password),role]); if(role==='representative'){await query(`INSERT INTO student_group_members(group_id,student_id) SELECT group_id,$2 FROM representative_invites WHERE email=$1 AND active=true ON CONFLICT(student_id) DO UPDATE SET group_id=EXCLUDED.group_id`,[email,userId]);} await addDeviceAccount(req,res,userId); await session(res,userId); res.status(201).json({ok:true}); } catch(e){ if(e.code==='23505') throw fail(409,'البريد مسجّل مسبقًا.'); throw e; } }));
+app.post('/api/auth/teacher-login', wrap(async (req, res) => {
+ const code = normalizeTeacherCode(req.body?.code);
+ const { rows } = /^[0-9]{6,20}$/.test(code) ? await query(`
+   SELECT u.id FROM invites i JOIN users u ON u.email=i.email
+   WHERE i.login_code_hash=$1 AND i.active AND u.role='teacher'
+ `, [await hashTeacherCode(code)]) : { rows: [] };
+ if (!rows.length) throw fail(401, 'رمز الأستاذ غير صحيح.');
+ await addDeviceAccount(req,res,rows[0].id);
+ await session(res,rows[0].id);
+ res.set('Cache-Control','no-store').json({ok:true});
+}));
 app.post('/api/auth/login',wrap(async(req,res)=>{
  const password=req.body?.password;
  const account=typeof password==='string' && password.length>0 && password.length<=128
@@ -217,7 +231,13 @@ app.delete('/api/auth/account',requireUser,wrap(async(req,res)=>{
   const {rows}=await client.query('SELECT email,role,password_hash FROM users WHERE id=$1 FOR UPDATE',[req.actor.id]);
   if(!rows.length) throw fail(401,'سجّل الدخول أولاً.');
   if(['admin','representative'].includes(rows[0].role)) throw fail(403,'هذا الحساب تتحكم به إدارة المدرسة.');
-  if(!(await verify(password,rows[0].password_hash))) throw fail(401,'كلمة المرور غير صحيحة.');
+  if (rows[0].role === 'teacher') {
+    const code = normalizeTeacherCode(password);
+    const { rowCount } = /^[0-9]{6,20}$/.test(code)
+      ? await client.query('SELECT 1 FROM invites WHERE email=$1 AND active AND login_code_hash=$2', [rows[0].email,await hashTeacherCode(code)])
+      : { rowCount: 0 };
+    if (!rowCount) throw fail(401,'رمز الأستاذ غير صحيح.');
+  } else if (!(await verify(password,rows[0].password_hash))) throw fail(401,'كلمة المرور غير صحيحة.');
   await client.query('DELETE FROM posts WHERE owner_id=$1',[req.actor.id]);
   await client.query('DELETE FROM channels WHERE owner_id=$1',[req.actor.id]);
   await client.query('DELETE FROM lectures WHERE owner_id=$1',[req.actor.id]);
@@ -229,8 +249,8 @@ app.delete('/api/auth/account',requireUser,wrap(async(req,res)=>{
  res.clearCookie('school_session',{path:'/'});
  res.json({ok:true});
 }));
-app.get('/api/me',requireUser,wrap(async(req,res)=>{ const {id,email,name,role,subjects,groupId}=req.actor; res.json({id,email,name,role,subjects,groupId}); }));
-app.get('/api/data',requireUser,wrap(async(req,res)=>{ const user=req.actor; const [c,l,j,i,n]=await Promise.all([query(`SELECT id,handle,name,subject,book,description,owner_id AS "ownerId",teacher_name AS "teacherName",created_at AS "createdAt",(CASE WHEN $1::text='admin' OR owner_id=$2 OR EXISTS(SELECT 1 FROM memberships WHERE user_id=$2 AND channel_id=channels.id) THEN COALESCE(counts.total,0) ELSE 0 END) AS "postCount" FROM channels LEFT JOIN (SELECT channel_id,count(*)::int AS total FROM posts GROUP BY channel_id) counts ON counts.channel_id=channels.id ORDER BY created_at DESC`,[user.role,user.id]),query(`SELECT l.id,l.title,l.subject,l.book,l.description,l.owner_id AS "ownerId",l.teacher_name AS "teacherName",l.channel_id AS "channelId",c.name AS "channelName",l.created_at AS "createdAt",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='audio') AS "hasAudio",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='pdf') AS "hasPdf" FROM lectures l LEFT JOIN channels c ON c.id=l.channel_id WHERE ($1::text='admin' OR ($1::text='teacher' AND (l.owner_id=$2 OR c.owner_id=$2)) OR ($1::text IN ('student','representative') AND l.channel_id IS NOT NULL AND EXISTS(SELECT 1 FROM memberships mb WHERE mb.user_id=$2 AND mb.channel_id=l.channel_id))) ORDER BY l.created_at DESC`,[user.role,user.id]),query('SELECT channel_id FROM memberships WHERE user_id=$1',[user.id]),user.role==='admin'?query('SELECT email,name,subjects,active FROM invites ORDER BY name'):Promise.resolve({rows:[]}),query('SELECT id,message,created_at AS "createdAt",read_at AS "readAt" FROM notifications WHERE student_id=$1 ORDER BY created_at DESC LIMIT 100',[user.id])]); res.json({channels:c.rows,lectures:l.rows.map(x=>({...x,audioUrl:x.hasAudio?`/api/lectures/${x.id}/media/audio`:'',pdfUrl:x.hasPdf?`/api/lectures/${x.id}/media/pdf`:''})),joined:j.rows.map(x=>x.channel_id),invites:i.rows,notifications:n.rows}); }));
+app.get('/api/me',requireUser,wrap(async(req,res)=>{ const {id,email,name,role,subjects,groupId}=req.actor; res.json({id,email:role==='teacher' ? null : email,name,role,subjects,groupId}); }));
+app.get('/api/data',requireUser,wrap(async(req,res)=>{ const user=req.actor; const [c,l,j,i,n]=await Promise.all([query(`SELECT id,handle,name,subject,book,description,owner_id AS "ownerId",teacher_name AS "teacherName",created_at AS "createdAt",(CASE WHEN $1::text='admin' OR owner_id=$2 OR EXISTS(SELECT 1 FROM memberships WHERE user_id=$2 AND channel_id=channels.id) THEN COALESCE(counts.total,0) ELSE 0 END) AS "postCount" FROM channels LEFT JOIN (SELECT channel_id,count(*)::int AS total FROM posts GROUP BY channel_id) counts ON counts.channel_id=channels.id ORDER BY created_at DESC`,[user.role,user.id]),query(`SELECT l.id,l.title,l.subject,l.book,l.description,l.owner_id AS "ownerId",l.teacher_name AS "teacherName",l.channel_id AS "channelId",c.name AS "channelName",l.created_at AS "createdAt",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='audio') AS "hasAudio",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='pdf') AS "hasPdf" FROM lectures l LEFT JOIN channels c ON c.id=l.channel_id WHERE ($1::text='admin' OR ($1::text='teacher' AND (l.owner_id=$2 OR c.owner_id=$2)) OR ($1::text IN ('student','representative') AND l.channel_id IS NOT NULL AND EXISTS(SELECT 1 FROM memberships mb WHERE mb.user_id=$2 AND mb.channel_id=l.channel_id))) ORDER BY l.created_at DESC`,[user.role,user.id]),query('SELECT channel_id FROM memberships WHERE user_id=$1',[user.id]),user.role==='admin'?query(`SELECT u.id,i.name,i.active,i.login_code_hash IS NOT NULL AS "hasCode" FROM invites i JOIN users u ON u.email=i.email AND u.role='teacher' WHERE i.active ORDER BY i.name`):Promise.resolve({rows:[]}),query('SELECT id,message,created_at AS "createdAt",read_at AS "readAt" FROM notifications WHERE student_id=$1 ORDER BY created_at DESC LIMIT 100',[user.id])]); res.json({channels:c.rows,lectures:l.rows.map(x=>({...x,audioUrl:x.hasAudio?`/api/lectures/${x.id}/media/audio`:'',pdfUrl:x.hasPdf?`/api/lectures/${x.id}/media/pdf`:''})),joined:j.rows.map(x=>x.channel_id),invites:i.rows,notifications:n.rows}); }));
 app.use('/api/attendance',requireUser,createAttendanceRouter({query,pool,id}));
 app.get('/api/admin/representatives',requireUser,wrap(async(req,res)=>{
  admin(req);
@@ -268,7 +288,7 @@ app.delete('/api/admin/representatives/:email',requireUser,wrap(async(req,res)=>
  if(rows.length)await query('DELETE FROM sessions WHERE user_id=$1',[rows[0].id]);
  res.json({ok:true});
 }));
-app.get('/api/admin/channel-teachers',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,i.name,u.email,i.subjects FROM users u JOIN invites i ON i.email=u.email WHERE u.role='teacher' AND i.active=true ORDER BY i.name,u.email`); res.json(rows); }));
+app.get('/api/admin/channel-teachers',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,i.name,i.subjects FROM users u JOIN invites i ON i.email=u.email WHERE u.role='teacher' AND i.active=true ORDER BY i.name,u.email`); res.json(rows); }));
 app.get('/api/admin/students',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,u.name,u.email,u.created_at AS "createdAt",u.role,g.name AS "groupName",COALESCE(json_agg(DISTINCT c.subject) FILTER(WHERE c.subject IS NOT NULL),'[]'::json) AS subjects,COUNT(DISTINCT m.channel_id)::int AS "channelCount" FROM users u LEFT JOIN memberships m ON m.user_id=u.id LEFT JOIN channels c ON c.id=m.channel_id LEFT JOIN student_group_members gm ON gm.student_id=u.id LEFT JOIN student_groups g ON g.id=gm.group_id WHERE u.role IN ('student','representative') GROUP BY u.id,g.id ORDER BY u.created_at DESC`); res.json(rows); }));
 app.get('/api/admin/student-groups',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT g.id,g.name,g.created_at AS "createdAt",COUNT(gm.student_id)::int AS "studentCount" FROM student_groups g LEFT JOIN student_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.created_at DESC`);res.json(rows); }));
 app.post('/api/admin/student-groups',requireUser,wrap(async(req,res)=>{ admin(req);const name=clean(req.body?.name,80);if(!valid(name,80))throw fail(400,'اكتب اسم المجموعة بحد أقصى ٨٠ حرفًا.');try{const {rows}=await query('INSERT INTO student_groups(id,name) VALUES($1,$2) RETURNING id,name,created_at AS "createdAt"',[id(),name]);res.status(201).json({...rows[0],studentCount:0});}catch(e){if(e.code==='23505')throw fail(409,'توجد مجموعة بهذا الاسم مسبقًا.');throw e;} }));
@@ -328,7 +348,40 @@ app.get('/api/channels/:id/posts',requireUser,wrap(async(req,res)=>{ const {rows
  const {rows:pollRows}=await query(`SELECT cp.post_id AS "postId",cp.question,cp.options,v.user_id AS "voterId",v.option_index AS "optionIndex" FROM channel_polls cp JOIN posts p ON p.id=cp.post_id LEFT JOIN channel_poll_votes v ON v.post_id=cp.post_id WHERE p.channel_id=$1`,[req.params.id]);
  const polls=new Map();for(const vote of pollRows){let poll=polls.get(vote.postId);if(!poll){poll={question:vote.question,options:vote.options,counts:vote.options.map(()=>0),total:0,myVote:null};polls.set(vote.postId,poll);}if(vote.voterId && Number.isInteger(vote.optionIndex) && poll.counts[vote.optionIndex]!==undefined){poll.counts[vote.optionIndex]++;poll.total++;if(vote.voterId===req.actor.id)poll.myVote=vote.optionIndex;}}
  res.json(rows.map(x=>({...x,imageUrl:x.hasImage?`/api/posts/${x.id}/image`:'',poll:polls.get(x.id)||null}))); }));
-app.post('/api/invites',requireUser,wrap(async(req,res)=>{ admin(req); const email=emailKey(req.body.email),name=clean(req.body.name,70),subjects=[...new Set((Array.isArray(req.body.subjects)?req.body.subjects:[]).map(x=>clean(x,80)))]; if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!valid(name,70)||!subjects.length||subjects.length>20||subjects.some(x=>!valid(x,80))) throw fail(400,'تحقق من بيانات الأستاذ والمواد.'); const requested=String(req.body.inviteCode||'').trim();if(requested && !/^[A-Za-z0-9_-]{12,64}$/.test(requested))throw fail(400,'رمز الدعوة يجب أن يكون ١٢ إلى ٦٤ حرفًا إنجليزيًا أو رقمًا.');const code=requested||randomBytes(18).toString('base64url'); await query('INSERT INTO invites(email,name,subjects,active,code_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO UPDATE SET name=$2,subjects=$3,active=$4,code_hash=$5',[email,name,JSON.stringify(subjects),req.body.active===true,digestToken(code)]); res.json({ok:true,inviteCode:code}); }));
+app.post('/api/admin/teacher-codes', requireUser, wrap(async (req, res) => {
+ admin(req);
+ const { teacherId, name } = req.body ?? {};
+ const code = normalizeTeacherCode(req.body?.code);
+ if (!valid(name,70) || (teacherId && !validUUID(teacherId)) ||
+     ((!teacherId || code) && !/^[0-9]{6,20}$/.test(code))) {
+   throw fail(400,'أدخل اسم الأستاذ ورمزًا من ٦ إلى ٢٠ رقمًا.');
+ }
+ const codeHash = code ? await hashTeacherCode(code) : null;
+ try {
+   if (teacherId) {
+     const result = await query(`
+       WITH updated AS (
+         UPDATE invites i SET name=$2, login_code_hash=COALESCE($3,i.login_code_hash)
+         FROM users u WHERE u.id=$1 AND u.role='teacher' AND i.email=u.email AND i.active RETURNING u.id
+       ) UPDATE users SET name=$2 WHERE id IN (SELECT id FROM updated)
+     `, [teacherId,name.trim(),codeHash]);
+     if (!result.rowCount) throw fail(404,'حساب الأستاذ غير موجود.');
+   } else {
+     const teacher = id();
+     await query(`
+       WITH created AS (
+         INSERT INTO users(id,email,name,password_hash,role)
+         VALUES($1,$2,$3,'','teacher') RETURNING email
+       ) INSERT INTO invites(email,name,subjects,active,login_code_hash)
+         SELECT email,$3,'[]'::jsonb,true,$4 FROM created
+     `, [teacher,`${teacher}@teachers.invalid`,name.trim(),codeHash]);
+   }
+ } catch (error) {
+   if (error.constraint === 'invites_login_code_unique') throw fail(409,'هذا الرمز مستخدم لأستاذ آخر.');
+   throw error;
+ }
+ res.set('Cache-Control','no-store').json({ok:true});
+}));
 app.post('/api/channels',requireUser,wrap(async(req,res)=>{
  const {name,subject,book,description='',handle,teacherId}=req.body;
  if(!valid(name,70)||!valid(subject,80)||!valid(book,100)||typeof description!=='string'||description.length>180||!/^([a-z][a-z0-9_]{3,23})$/.test(handle)) throw fail(400,'تحقق من اسم القناة والكتاب والمعرّف.');
@@ -339,12 +392,17 @@ app.post('/api/channels',requireUser,wrap(async(req,res)=>{
   const {rows}=await query(`SELECT u.id,i.name,i.subjects FROM users u JOIN invites i ON i.email=u.email WHERE u.id=$1 AND u.role='teacher' AND i.active=true`,[teacherId]);
   const teacher=rows[0];
   if(!teacher) throw fail(400,'الأستاذ غير مسجّل أو حسابه غير مفعّل.');
-  if(!Array.isArray(teacher.subjects)||!teacher.subjects.includes(subject)) throw fail(403,'هذه المادة ليست ضمن المواد المعتمدة للأستاذ المختار.');
   assignedId=teacher.id;assignedName=teacher.name;
   }
  } else { teaches(req,subject); }
  const channelId=id();
- try { await query('INSERT INTO channels(id,handle,name,subject,book,description,owner_id,teacher_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[channelId,handle,name.trim(),subject,book.trim(),description.trim(),assignedId,assignedName]); }
+ try { await query(`
+   WITH granted AS (
+     UPDATE invites i SET subjects=i.subjects || jsonb_build_array($4::text)
+     FROM users u WHERE $9::boolean AND u.id=$7 AND u.role='teacher' AND i.email=u.email AND NOT (i.subjects ? $4)
+   ) INSERT INTO channels(id,handle,name,subject,book,description,owner_id,teacher_name)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+ `,[channelId,handle,name.trim(),subject,book.trim(),description.trim(),assignedId,assignedName,req.actor.role==='admin']); }
  catch(e){if(e.code==='23505')throw fail(409,'هذا المعرّف مستخدم لقناة أخرى.');throw e;}
  res.status(201).json({id:channelId});
 }));

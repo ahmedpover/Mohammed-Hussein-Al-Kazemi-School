@@ -7,7 +7,8 @@ import './account.css';
 
 export default function CloudAccount({ onLogin }) {
   const [mode, setMode] = useMotionState('login');
-  const [staff, setStaff] = useState(false);
+  const [accountType, setAccountType] = useState('student');
+  const [teacherCode, setTeacherCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,6 +19,8 @@ export default function CloudAccount({ onLogin }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const registering = mode === 'register';
+  const staff = accountType === 'staff';
+  const teacher = !registering && accountType === 'teacher';
 
   useEffect(() => {
     if (!registering || staff) return;
@@ -38,6 +41,11 @@ export default function CloudAccount({ onLogin }) {
     setBusy(true);
     setError('');
     try {
+      if (teacher) {
+        await json('/auth/teacher-login', 'POST', { code: teacherCode });
+        await onLogin();
+        return;
+      }
       const body = staff ? { email, password, ...(registering && { name, inviteCode }) }
         : { name, password, ...(registering && { groupId }) };
       await json('/auth/' + mode, 'POST', body);
@@ -55,17 +63,18 @@ export default function CloudAccount({ onLogin }) {
     <h2>{registering ? 'إنشاء حساب' : 'تسجيل الدخول'}</h2>
     <div className="account-tabs">
       <button type="button" disabled={busy} className={!registering ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>تسجيل الدخول</button>
-      <button type="button" disabled={busy} className={registering ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>إنشاء حساب</button>
+      <button type="button" disabled={busy} className={registering ? 'active' : ''} onClick={() => { if (teacher) setAccountType('student'); setTeacherCode(''); setMode('register'); setError(''); }}>إنشاء حساب</button>
     </div>
-    <SchoolSelect aria-label="نوع الحساب" value={staff ? 'staff' : 'student'} disabled={busy}
-      onChange={event => { setStaff(event.target.value === 'staff'); setPassword(''); setError(''); }}>
+    <SchoolSelect aria-label="نوع الحساب" value={accountType} disabled={busy}
+      onChange={event => { setAccountType(event.target.value); setTeacherCode(''); setPassword(''); setError(''); }}>
       <option value="student">طالب</option>
-      <option value="staff">{registering ? 'أستاذ أو ممثل شعبة — لدي دعوة' : 'إدارة أو أستاذ أو ممثل شعبة'}</option>
+      {!registering && <option value="teacher">أستاذ</option>}
+      <option value="staff">{registering ? 'ممثل شعبة — لدي دعوة' : 'إدارة أو ممثل شعبة'}</option>
     </SchoolSelect>
     <form onSubmit={submit}>
-      {(!staff || registering) && <label>الاسم الكامل<input value={name} onChange={event => setName(event.target.value)} required maxLength={70} autoComplete={registering ? 'name' : 'username'} /></label>}
+      {!teacher && (!staff || registering) && <label>الاسم الكامل<input value={name} onChange={event => setName(event.target.value)} required maxLength={70} autoComplete={registering ? 'name' : 'username'} /></label>}
       {staff && <label>البريد الإلكتروني<input dir="ltr" type="email" value={email} onChange={event => setEmail(event.target.value)} required autoComplete="username" /></label>}
-      <label>كلمة المرور<input dir="ltr" type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={registering ? 10 : 1} maxLength={128} required autoComplete={registering ? 'new-password' : 'current-password'} /></label>
+      {teacher ? <label>الرمز المعطى من الإدارة<input dir="ltr" type="password" inputMode="numeric" value={teacherCode} onChange={event => setTeacherCode(event.target.value)} minLength={6} maxLength={20} required autoComplete="off" /></label> : <label>كلمة المرور<input dir="ltr" type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={registering ? 10 : 1} maxLength={128} required autoComplete={registering ? 'new-password' : 'current-password'} /></label>}
       {registering && staff && <label>رمز الدعوة<input dir="ltr" value={inviteCode} onChange={event => setInviteCode(event.target.value)} required autoComplete="off" /></label>}
       {registering && !staff && <label>الشعبة
         <SchoolSelect aria-label="الشعبة" value={groupId} onChange={event => setGroupId(event.target.value)} required disabled={loadingGroups}>
