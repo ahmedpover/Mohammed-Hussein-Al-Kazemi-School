@@ -39,12 +39,32 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
     return <ChannelMembers key={active.id} channel={active} canAdd={isAdmin} userId={userId} adding={isAdmin && addingMembers} onAdd={() => onAddMembers(active.id)} onCancelAdd={onCloseAddMembers} onBack={onCloseMembers} />;
   }
 
-  if (role === 'student' && active) {
-    return <StudentChannel key={active.id} channel={active} lectures={activeLectures} joined={joined.includes(active.id)}
-      onBack={() => setActiveId(null)} onJoin={() => onJoin(active.id)}
-      onLeave={() => { onLeave(active.id); setActiveId(null); }} onOpenLecture={onOpenLecture}>
-      <ChannelMessages channel={active} canDelete={canManage} postsError={postsError} postsLoading={postsLoading} onRetryPosts={onRetryPosts} onDeletePost={onDeletePost} onVote={onVote} compact />
-    </StudentChannel>;
+  if (active) {
+    const canEdit = isAdmin || (isTeacher && active.ownerId === userId);
+    const isJoined = joined.includes(active.id);
+    const actions = <>
+      {canManage && onOpenMembers && <button type="button" className="text-button" onClick={() => onOpenMembers(active.id)}><Users size={16} /> طلاب القناة</button>}
+      {canEdit ? <>
+        <button type="button" className="text-button" onClick={() => setEditOpen(true)}><Pencil size={16} /> تعديل معلومات القناة</button>
+        <button type="button" className="text-button danger-text" onClick={async () => {
+          try { if (await onDeleteChannel(active)) setActiveId(null); } catch { /* The parent displays the error. */ }
+        }}><Trash2 size={16} /> حذف القناة</button>
+      </> : isJoined && <button type="button" className="text-button" onClick={() => {
+        onLeave(active.id);
+        setActiveId(null);
+      }}>مغادرة القناة</button>}
+    </>;
+
+    return <>
+      <ChannelDetail key={active.id} channel={active} lectures={activeLectures} canRead={isAdmin || isTeacher || isJoined}
+        onBack={() => setActiveId(null)} onJoin={() => onJoin(active.id)} onOpenLecture={onOpenLecture} actions={actions}>
+        <ChannelMessages channel={active} canDelete={canManage} postsError={postsError} postsLoading={postsLoading}
+          onRetryPosts={onRetryPosts} onDeletePost={onDeletePost} onVote={onVote} />
+        {canManage && <PostComposer channel={active} onPost={onPost} onPoll={onPoll} />}
+      </ChannelDetail>
+      {canEdit && editOpen && <EditChannel channel={active} channels={channels} onClose={() => setEditOpen(false)}
+        onSave={async data => { await onUpdate(active,data); setEditOpen(false); }} />}
+    </>;
   }
 
   return <div className="channels-area">
@@ -53,82 +73,67 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
       {(isTeacher || isAdmin) && <button className="primary-button" onClick={() => setCreateOpen(true)}><Plus size={17} /> إنشاء قناة</button>}
     </div>
 
-    {active ? <>
-      <button className="back-button" onClick={() => setActiveId(null)}><ArrowRight size={17} /> جميع القنوات</button>
-      <div className="channel-cover"><div className="channel-emblem"><BookOpen size={26} /></div><div><span>{subjectName(active.subject)} · {active.book || 'لم يُذكر الكتاب'}</span><h3>{active.name}</h3><p>{active.description || 'قناة المادة التعليمية'}</p><code dir="ltr">@{active.handle}</code></div></div>
-      {!isTeacher && !isAdmin && !joined.includes(active.id) ? <div className="channel-join-required"><p>انضم إلى القناة للاطلاع على منشوراتها.</p><button className="primary-button" onClick={() => onJoin(active.id)}>الانضمام إلى القناة</button></div> : <>
-        <div className="channel-detail-actions">{canManage && onOpenMembers && <button className="text-button" onClick={() => onOpenMembers(active.id)}><Users size={16} /> طلاب القناة</button>}{(isAdmin || (isTeacher && active.ownerId === userId)) && <button className="text-button" onClick={() => setEditOpen(true)}><Pencil size={16} /> تعديل معلومات القناة</button>}{(isAdmin || (isTeacher && active.ownerId === userId)) ? <button className="text-button danger-text" onClick={async () => { try { if (await onDeleteChannel(active)) setActiveId(null); } catch { /* The parent displays the error. */ } }}>حذف القناة <Trash2 size={16} /></button> : <button className="text-button" onClick={() => { onLeave(active.id); setActiveId(null); }}>مغادرة القناة</button>}</div>
-        <section className="channel-lectures-section">
-          <div className="channel-posts-head"><h3><Headphones size={19} /> محاضرات القناة</h3><span>عدد المحاضرات: {activeLectures.length}</span></div>
-          {activeLectures.length ? <div className="lecture-stack">{activeLectures.map(lecture => <article className="lecture-row" key={lecture.id}><div className="round-icon mint"><Headphones size={20} /></div><button className="lecture-main" onClick={() => onOpenLecture?.(lecture.id)}><strong>{lecture.title}</strong><span>{lecture.book} · {lecture.date}</span></button><span className="channel-lecture-files">{lecture.audioUrl ? <Headphones size={16} aria-label="يتضمن تسجيلاً صوتيًا" /> : null}{lecture.pdfUrl ? <FileText size={16} aria-label="يتضمّن ملفًا PDF" /> : null}</span></article>)}</div> : <div className="channel-empty"><Headphones size={23} /><p>لا توجد محاضرات منشورة في هذه القناة بعد.</p></div>}
-        </section>
-        <ChannelMessages channel={active} canDelete={canManage} postsError={postsError} postsLoading={postsLoading} onRetryPosts={onRetryPosts} onDeletePost={onDeletePost} onVote={onVote} />
-        {(isAdmin || (isTeacher && active.ownerId === userId) || (isRep && joined.includes(active.id))) && <PostComposer key={active.id} channel={active} onPost={onPost} onPoll={onPoll} />}
-      </>}
-    </> : <>
       {!isTeacher && !isAdmin && <form className="channel-search" onSubmit={event => { event.preventDefault(); setLookedUp(search.trim().replace(/^@/, '').toLowerCase()); }}><label htmlFor="channel-handle-search">البحث بمعرّف القناة</label><div><Hash size={19} /><input id="channel-handle-search" dir="ltr" value={search} onChange={event => { setSearch(event.target.value); setLookedUp(''); }} placeholder="مثال: fiqh_stage1" autoComplete="off" /><button className="primary-button" type="submit"><Search size={17} /> بحث</button></div></form>}
       {!isTeacher && lookedUp && <div className="channel-results"><h3>نتيجة البحث</h3>{found ? <ChannelRow channel={found} joined={joined.includes(found.id)} onOpen={() => setActiveId(found.id)} onJoin={() => onJoin(found.id)} /> : <div className="channel-empty"><Search size={24} /><p>لا توجد قناة بهذا المعرّف. تأكد من كتابته كما أعطاك الأستاذ.</p></div>}</div>}
       <div className="channel-list-head"><h3>{isAdmin ? 'جميع القنوات' : isTeacher ? 'قنوات المواد' : 'قنواتي'}</h3><span>عدد القنوات: {mine.length}</span></div>
       {mine.length ? <div className="channel-grid">{mine.map(channel => <ChannelRow key={channel.id} channel={channel} onOpen={() => setActiveId(channel.id)} />)}</div> : <div className="channel-empty"><Users size={27} /><p>{isAdmin ? 'لا توجد قنوات بعد.' : isTeacher ? 'لم تنشئ قناة بعد. ابدأ بقناة لمادة تدرّسها.' : 'لم تنضم إلى أي قناة بعد. ابحث عن معرّف قناة المادة.'}</p></div>}
-    </>}
-    {editOpen && active && <EditChannel channel={active} channels={channels} onClose={() => setEditOpen(false)} onSave={async data => { await onUpdate(active,data); setEditOpen(false); }} />}
     {createOpen && <CreateChannel channels={channels} isAdmin={isAdmin} teachers={channelTeachers} allowedSubjects={allowedSubjects} teachersError={teachersError} onClose={() => setCreateOpen(false)} onCreate={async channel => { const id = await onCreate(channel); setCreateOpen(false); setActiveId(id || channel.id); }} />}
   </div>;
 }
 
-function StudentChannel({ channel, lectures, joined, onBack, onJoin, onLeave, onOpenLecture, children }) {
+function ChannelDetail({ channel, lectures, canRead, onBack, onJoin, onOpenLecture, actions, children }) {
   const [section, setSection] = useState('lectures');
   const recentLectures = [...lectures].sort((a, b) =>
     (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
-  return <div className="student-channel">
-    <header className="student-channel-head">
-      <button type="button" className="student-channel-back" aria-label="العودة إلى جميع القنوات" onClick={onBack}>
+  return <div className="compact-channel">
+    <header className="compact-channel-head">
+      <button type="button" className="compact-channel-back" aria-label="العودة إلى جميع القنوات" onClick={onBack}>
         <ArrowRight size={20} aria-hidden="true" />
       </button>
-      <div className="student-channel-title">
+      <div className="compact-channel-title">
         <h2>{channel.name}</h2>
         {channel.teacherName && <span>{channel.teacherName}</span>}
       </div>
-      <details className="student-channel-info">
+      <details className="compact-channel-info">
         <summary>معلومات القناة</summary>
-        <div className="student-channel-info-panel">
+        <div className="compact-channel-info-panel">
           <bdi dir="ltr">@{channel.handle}</bdi>
           {channel.book && <span>{channel.book}</span>}
           {channel.description && <span>{channel.description}</span>}
-          {joined && <button type="button" className="text-button" onClick={onLeave}>مغادرة القناة</button>}
+          {actions}
         </div>
       </details>
     </header>
 
-    {joined ? <>
-      <div className="student-channel-switch" role="group" aria-label="أقسام القناة">
+    {canRead ? <>
+      <div className="compact-channel-switch" role="group" aria-label="أقسام القناة">
         <button type="button" aria-pressed={section === 'lectures'} onClick={() => setSection('lectures')}>المحاضرات</button>
         <button type="button" aria-pressed={section === 'messages'} onClick={() => setSection('messages')}>الرسائل</button>
       </div>
       {section === 'lectures' ? <section aria-label="محاضرات القناة">
-        {recentLectures.length ? <ul className="student-channel-lectures">{recentLectures.map(lecture =>
+        {recentLectures.length ? <ul className="compact-channel-lectures">{recentLectures.map(lecture =>
           <li key={lecture.id}>
             <button type="button" onClick={() => onOpenLecture?.(lecture.id)}>
-              <span className="student-channel-lecture-title"><strong>{lecture.title}</strong>{lecture.date && <small>{lecture.date}</small>}</span>
+              <span className="compact-channel-lecture-title"><strong>{lecture.title}</strong>{lecture.date && <small>{lecture.date}</small>}</span>
               {lecture.audioUrl ? <Headphones size={18} aria-label="تسجيل صوتي" />
                 : lecture.pdfUrl && <FileText size={18} aria-label="ملف PDF" />}
             </button>
           </li>
         )}</ul> : <p className="quiet-empty">لم تُنشر محاضرات بعد.</p>}
-      </section> : children}
+      </section> : null}
+      <div hidden={section !== 'messages'}>{children}</div>
     </> : <button type="button" className="primary-button" onClick={onJoin}>الانضمام إلى القناة</button>}
   </div>;
 }
 
-function ChannelMessages({ channel, canDelete, postsError, postsLoading, onRetryPosts, onDeletePost, onVote, compact }) {
+function ChannelMessages({ channel, canDelete, postsError, postsLoading, onRetryPosts, onDeletePost, onVote }) {
   const posts = channel.posts || [];
-  return <section className={compact ? 'student-channel-messages' : 'channel-conversation'} aria-label="رسائل القناة">
-    {!compact && <div className="channel-posts-head"><h3><MessageSquare size={20}/> رسائل القناة</h3><span>عدد الرسائل والاستفتاءات: {channel.posts?.length ?? channel.postCount ?? 0}</span></div>}
+  return <section className="compact-channel-messages" aria-label="رسائل القناة">
     {postsError && <p className="form-error" role="status">{postsError} <button className="text-button" type="button" onClick={onRetryPosts}>إعادة المحاولة</button></p>}
     {postsLoading && <p className="scope-note" role="status">جارٍ تحميل رسائل القناة…</p>}
     {posts.length ? <div className="channel-feed">{posts.map(post => <ChatPost key={post.id} post={post} teacherName={post.authorName || channel.teacherName || 'أستاذ المادة'} canDelete={canDelete} onDelete={() => onDeletePost(channel.id, post.id)} onVote={choice => onVote?.(post.id,choice)} />)}</div>
-      : !postsLoading && !postsError && (compact ? <p className="quiet-empty">لا توجد رسائل أو استفتاءات بعد.</p> : <div className="channel-empty"><MessageSquare size={25} /><p>لا توجد رسائل أو استفتاءات بعد.</p></div>)}
+      : !postsLoading && !postsError && <p className="quiet-empty">لا توجد رسائل أو استفتاءات بعد.</p>}
   </section>;
 }
 
