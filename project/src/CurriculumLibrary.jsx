@@ -109,7 +109,7 @@ export default function CurriculumLibrary({ role, route, open, close }) {
           </div>
         </div>
       </header>
-      <article className="curriculum-text" style={{ '--reading-size': fontSize + 'px' }}>
+      <article className="curriculum-text" data-book={book.id} style={{ '--reading-size': fontSize + 'px' }}>
         {[...unit.node.childNodes].map((child, index) => renderBookText(child, index))}
       </article>
     </section>;
