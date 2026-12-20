@@ -1,3 +1,4 @@
+import { initCurriculumLibrary, installCurriculumLibrary } from './curriculum-library.js';
 import { installTeacherCodeSchema, normalizeTeacherCode, openTeacherCode, sealTeacherCode } from './teacher-codes.js';
 import { migrateStudentAccounts, registerStudent, findLoginAccount, installAccountProfileRoutes } from './student-accounts.js';
 import { installChannelMemberRoutes } from './channel-members.js';
@@ -125,6 +126,7 @@ async function init() {
  await initQuestionTables(query);
  await initAttendanceTables(query);
  await initLectureStudy(query);
+ await initCurriculumLibrary(query);
  await applyJumada1448Correction(pool);
 }
 // Delivery is best effort: publishing content must never fail because a push provider is offline.
@@ -164,6 +166,7 @@ app.delete('/api/push/subscriptions',requireUser,wrap(async(req,res)=>{
   if(endpoint){const ids=(await linkedAccounts(req)).map(a=>a.id);if(!ids.includes(req.actor.id))ids.push(req.actor.id);await query('DELETE FROM push_subscriptions WHERE endpoint=$1 AND user_id=ANY($2::uuid[])',[endpoint,ids]);}
   res.json({ok:true});
 }));
+installCurriculumLibrary(app, { query, requireUser, wrap, fail, admin });
 app.get('/api/health',(_req,res)=>res.json({ok:true}));
 app.post('/api/auth/register',wrap(async(req,res)=>{
  if (!req.body?.email && !req.body?.inviteCode) {
