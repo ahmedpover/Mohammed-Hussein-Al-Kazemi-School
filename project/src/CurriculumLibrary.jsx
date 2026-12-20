@@ -138,7 +138,7 @@ export default function CurriculumLibrary({ role, route, open, close }) {
   return <section className="curriculum-shell">
     <header className="curriculum-heading"><span>كتب الدراسة</span><h2>مكتبة المنهج</h2></header>
     <div className="curriculum-filters" role="group" aria-label="المواد">
-      {['', ...curriculumBooks.map(item => item.subject)].map(label => <button key={label} type="button" aria-pressed={subject === label} onClick={() => setSubject(label)}>{label || 'الكل'}</button>)}
+      {['', ...new Set(curriculumBooks.map(item => item.subject))].map(label => <button key={label} type="button" aria-pressed={subject === label} onClick={() => setSubject(label)}>{label || 'الكل'}</button>)}
     </div>
     {catalogError && <p role="alert" className="cloud-error">{catalogError}</p>}
     {!available && !catalogError && !admin && <p role="status" className="quiet-empty">جارٍ تحميل المكتبة…</p>}
