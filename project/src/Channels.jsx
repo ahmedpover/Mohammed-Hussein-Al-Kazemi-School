@@ -129,7 +129,7 @@ function ChannelDetail({ channel, lectures, canRead, onBack, onJoin, onOpenLectu
 
 function ChannelMessages({ channel, canDelete, postsError, postsLoading, onRetryPosts, onDeletePost, onVote }) {
   const posts = channel.posts || [];
-  return <section className="compact-channel-messages" aria-label="رسائل القناة">
+  return <section className="compact-channel-messages channel-conversation" aria-label="رسائل القناة">
     {postsError && <p className="form-error" role="status">{postsError} <button className="text-button" type="button" onClick={onRetryPosts}>إعادة المحاولة</button></p>}
     {postsLoading && <p className="scope-note" role="status">جارٍ تحميل رسائل القناة…</p>}
     {posts.length ? <div className="channel-feed">{posts.map(post => <ChatPost key={post.id} post={post} teacherName={post.authorName || channel.teacherName || 'أستاذ المادة'} canDelete={canDelete} onDelete={() => onDeletePost(channel.id, post.id)} onVote={choice => onVote?.(post.id,choice)} />)}</div>
