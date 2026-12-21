@@ -3,4 +3,5 @@ export const curriculumBooks = [
   { id: 'mantiq', subject: 'المنطق', title: 'المنطق', author: 'الشيخ محمد رضا المظفّر', filename: 'Mantiq-Al-Muzaffar.html' },
   { id: 'qatr', subject: 'النحو', title: 'شرح قطر الندى وبلّ الصدى', author: 'ابن هشام الأنصاري', filename: 'Sharh-Qatr-Al-Nada.html' },
   { id: 'tuhfa', subject: 'النحو', title: 'التحفة السنية بشرح المقدمة الآجرومية', author: 'محمد محيي الدين عبد الحميد', filename: 'Al-Tuhfa-Al-Saniyya-Reviewed.html' },
+  { id: 'khulasat-al-mantiq', subject: 'المنطق', title: 'خلاصة المنطق', author: 'الشيخ عبد الهادي الفضلي', filename: 'Khulasat-Al-Mantiq-Scanned.html', scanned: true },
 ];

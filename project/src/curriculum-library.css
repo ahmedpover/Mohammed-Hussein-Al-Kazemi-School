@@ -55,3 +55,6 @@ button.curriculum-item:hover { background: var(--surface-soft); }
 .curriculum-text[data-book="tuhfa"] h3 { text-align: center; font-size: 1.25em; }
 .curriculum-text[data-book="tuhfa"] h4 { color: var(--teal); margin: 1em 0 .35em; }
 .curriculum-text[data-book="tuhfa"] p:has(> strong:only-child) { background: var(--surface-soft); border-inline-start: 3px solid var(--teal); padding: .35em .65em; }
+
+.curriculum-text.curriculum-scanned { overflow-x: auto; }
+.curriculum-scanned img { width: var(--page-zoom); max-width: none; }
