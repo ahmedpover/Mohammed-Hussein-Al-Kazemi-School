@@ -44,7 +44,7 @@ const query = (sql, args=[]) => pool.query(sql,args);
 const wrap = handler => async (req,res,next) => { try { await handler(req,res,next); } catch (error) { next(error); } };
 const authLimit = rateLimit({ windowMs: 15*60*1000, limit: 12, standardHeaders: 'draft-7', legacyHeaders: false });
 app.use('/api/auth/login', authLimit);
-app.use('/api/auth/teacher-login', rateLimit({ windowMs: 15*60*1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }));
+app.use(['/api/auth/teacher-login','/api/auth/representative-login'], rateLimit({ windowMs: 15*60*1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false }));
 app.use('/api/auth/register', authLimit);
 app.use('/api/auth/account', authLimit);
 app.use('/api/auth', (req,res,next) => { if (req.method !== 'GET') { const origin=req.get('origin'); if (origin && origin !== `${req.protocol}://${req.get('host')}` && origin !== process.env.PUBLIC_ORIGIN) return next(fail(403,'مصدر الطلب غير مسموح.')); } next(); });
@@ -62,7 +62,7 @@ async function addDeviceAccount(req,res,userId){
 }
 async function linkedAccounts(req, overrideToken){
  const token=overrideToken||deviceToken(req);if(!token)return [];
- const {rows}=await query(`SELECT u.id,u.name,CASE WHEN u.role='teacher' THEN NULL ELSE u.email END AS email,u.role FROM device_accounts d JOIN users u ON u.id=d.user_id WHERE d.device_hash=$1 AND d.expires_at>now() AND (u.role NOT IN ('teacher','representative') OR (u.role='teacher' AND EXISTS(SELECT 1 FROM invites i WHERE i.email=u.email AND i.active)) OR (u.role='representative' AND EXISTS(SELECT 1 FROM representative_invites r WHERE r.email=u.email AND r.active))) ORDER BY u.name,u.email`,[digestToken(token)]);return rows;
+ const {rows}=await query(`SELECT u.id,u.name,CASE WHEN u.role IN ('teacher','representative') THEN NULL ELSE u.email END AS email,u.role FROM device_accounts d JOIN users u ON u.id=d.user_id WHERE d.device_hash=$1 AND d.expires_at>now() AND (u.role NOT IN ('teacher','representative') OR (u.role='teacher' AND EXISTS(SELECT 1 FROM invites i WHERE i.email=u.email AND i.active)) OR (u.role='representative' AND EXISTS(SELECT 1 FROM representative_invites r WHERE r.email=u.email AND r.active))) ORDER BY u.name,u.email`,[digestToken(token)]);return rows;
 }
 async function actor(req) { const token=cookie(req); if (!token) return null; const {rows}=await query(`SELECT u.id,u.email,u.name,u.role,i.name AS invited_name,i.subjects,i.active,gm.group_id AS "groupId" FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN invites i ON i.email=u.email LEFT JOIN student_group_members gm ON gm.student_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`,[digestToken(token)]); const user=rows[0]; if(!user) return null; if(user.role==='admin') return { ...user, role:'admin', subjects:[] }; if(user.role==='representative'){ const {rows:rep}=await query('SELECT group_id AS "groupId", active FROM representative_invites WHERE email=$1',[user.email]);if(!rep[0]?.active)return null;return {...user,role:'representative',groupId:rep[0].groupId,subjects:[]}; } if(user.role==='teacher' && user.invited_name && user.active) return {...user,role:'teacher',name:user.invited_name,subjects:user.subjects}; return {...user,role:'student',subjects:[]}; }
 const requireUser = wrap(async (req,res,next) => { req.actor=await actor(req); if(!req.actor) throw fail(401,'سجّل الدخول أولاً.'); next(); });
@@ -122,6 +122,9 @@ async function init() {
  WHERE u.role='representative' AND ri.active
  ON CONFLICT(student_id) DO UPDATE SET group_id=EXCLUDED.group_id`);
  await provisionAdmins({ query, hash, verify, id });
+ await query(`ALTER TABLE representative_invites ADD COLUMN IF NOT EXISTS login_code_hash text;
+ ALTER TABLE representative_invites ADD COLUMN IF NOT EXISTS login_code_sealed text;
+ CREATE UNIQUE INDEX IF NOT EXISTS representative_login_code_unique ON representative_invites(login_code_hash);`);
  hashTeacherCode = await installTeacherCodeSchema(pool);
  await initQuestionTables(query);
  await initAttendanceTables(query);
@@ -169,26 +172,10 @@ app.delete('/api/push/subscriptions',requireUser,wrap(async(req,res)=>{
 installCurriculumLibrary(app, { query, requireUser, wrap, fail, admin });
 app.get('/api/health',(_req,res)=>res.json({ok:true}));
 app.post('/api/auth/register',wrap(async(req,res)=>{
- if (!req.body?.email && !req.body?.inviteCode) {
-   const userId = id();
-   await registerStudent({ query, hash, fail, userId, body: req.body });
-   await addDeviceAccount(req,res,userId); await session(res,userId);
-   return res.status(201).json({ok:true});
- }
- const email=emailKey(req.body.email), name=clean(req.body.name,70), password=req.body.password, inviteCode=String(req.body.inviteCode||'').trim(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!valid(name,70)||typeof password!=='string'||password.length<10||password.length>128) throw fail(400,'تحقق من البريد والاسم وكلمة مرور لا تقل عن ١٠ أحرف.'); try { if(!inviteCode)throw fail(400,'سجّل كطالب بالاسم وكلمة المرور والشعبة، أو أدخل رمز الدعوة.');
- const passwordHash=await hash(password);
- const client=await pool.connect();
- const userId=id();
- try {
-  await client.query('BEGIN');
-  const {rows:[invite]}=await client.query('SELECT code_hash,active,group_id FROM representative_invites WHERE email=$1 FOR UPDATE',[email]);
-  if(!invite?.active||invite.code_hash!==digestToken(inviteCode))throw fail(403,'رمز الدعوة غير صحيح.');
-  await client.query("INSERT INTO users(id,email,name,password_hash,role) VALUES($1,$2,$3,$4,'representative')",[userId,email,name,passwordHash]);
-  await client.query('INSERT INTO student_group_members(group_id,student_id) VALUES($1,$2)',[invite.group_id,userId]);
-  await client.query('COMMIT');
- } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
- await addDeviceAccount(req,res,userId);await session(res,userId);res.status(201).json({ok:true});
- } catch(e){if(e.code==='23505')throw fail(409,'البريد مسجّل مسبقًا.');throw e;}
+ const userId = id();
+ await registerStudent({ query, hash, fail, userId, body: req.body });
+ await addDeviceAccount(req,res,userId); await session(res,userId);
+ res.status(201).json({ok:true});
 }));
 app.post('/api/auth/teacher-login', wrap(async (req, res) => {
  const code = normalizeTeacherCode(req.body?.code);
@@ -201,15 +188,23 @@ app.post('/api/auth/teacher-login', wrap(async (req, res) => {
  await session(res,rows[0].id);
  res.set('Cache-Control','no-store').json({ok:true});
 }));
+app.post('/api/auth/representative-login', wrap(async (req, res) => {
+ const code = normalizeTeacherCode(req.body?.code);
+ const {rows} = /^[0-9]{6,20}$/.test(code) ? await query(`
+  SELECT u.id FROM representative_invites ri JOIN users u USING(email)
+  WHERE ri.login_code_hash=$1 AND ri.active AND u.role='representative'
+ `,[await hashTeacherCode(code)]) : {rows:[]};
+ if(!rows.length)throw fail(401,'رمز الممثل غير صحيح.');
+ await addDeviceAccount(req,res,rows[0].id);
+ await session(res,rows[0].id);
+ res.set('Cache-Control','no-store').json({ok:true});
+}));
 app.post('/api/auth/login',wrap(async(req,res)=>{
  const password=req.body?.password;
  const account=typeof password==='string' && password.length>0 && password.length<=128
    ? await findLoginAccount(query,req.body) : null;
  if(!account || !(await verify(password,account.password_hash))) throw fail(401,'تحقّق من بيانات تسجيل الدخول وكلمة المرور.');
- if(account.role==='representative'){
-   const {rows:invite}=await query('SELECT active FROM representative_invites WHERE email=$1',[account.email]);
-   if(!invite[0]?.active)throw fail(403,'حساب الممثل غير مفعّل، راجع الإدارة.');
- }
+ if(account.role==='representative')throw fail(401,'سجّل الدخول برمز ممثل الشعبة المعطى من الإدارة.');
  await addDeviceAccount(req,res,account.id); await session(res,account.id); res.json({ok:true});
 }));
 installAccountProfileRoutes(app, { query, requireUser, wrap, fail, admin });
@@ -245,12 +240,13 @@ app.delete('/api/auth/account',requireUser,wrap(async(req,res)=>{
   const {rows}=await client.query('SELECT email,role,password_hash FROM users WHERE id=$1 FOR UPDATE',[req.actor.id]);
   if(!rows.length) throw fail(401,'سجّل الدخول أولاً.');
   if(rows[0].role==='admin') throw fail(403,'هذا الحساب تتحكم به إدارة المدرسة.');
-  if (rows[0].role === 'teacher') {
+  if (rows[0].role === 'teacher' || rows[0].role === 'representative') {
+    const table = rows[0].role === 'teacher' ? 'invites' : 'representative_invites';
     const code = normalizeTeacherCode(password);
     const { rowCount } = /^[0-9]{6,20}$/.test(code)
-      ? await client.query('SELECT 1 FROM invites WHERE email=$1 AND active AND login_code_hash=$2', [rows[0].email,await hashTeacherCode(code)])
+      ? await client.query(`SELECT 1 FROM ${table} WHERE email=$1 AND active AND login_code_hash=$2`, [rows[0].email,await hashTeacherCode(code)])
       : { rowCount: 0 };
-    if (!rowCount) throw fail(401,'رمز الأستاذ غير صحيح.');
+    if (!rowCount) throw fail(401,'رمز الدخول غير صحيح.');
   } else if (!(await verify(password,rows[0].password_hash))) throw fail(401,'كلمة المرور غير صحيحة.');
   if(rows[0].role==='teacher') await client.query('DELETE FROM invites WHERE email=$1',[rows[0].email]);
   if(rows[0].role==='representative') await client.query('DELETE FROM representative_invites WHERE email=$1',[rows[0].email]);
@@ -261,37 +257,59 @@ app.delete('/api/auth/account',requireUser,wrap(async(req,res)=>{
  res.clearCookie('school_session',{path:'/'});
  res.json({ok:true});
 }));
-app.get('/api/me',requireUser,wrap(async(req,res)=>{ const {id,email,name,role,subjects,groupId}=req.actor; res.json({id,email:role==='teacher' ? null : email,name,role,subjects,groupId}); }));
+app.get('/api/me',requireUser,wrap(async(req,res)=>{ const {id,email,name,role,subjects,groupId}=req.actor; res.json({id,email:['teacher','representative'].includes(role) ? null : email,name,role,subjects,groupId}); }));
 app.get('/api/data',requireUser,wrap(async(req,res)=>{ const user=req.actor; const [c,l,j,i,n]=await Promise.all([query(`SELECT id,handle,name,subject,book,description,owner_id AS "ownerId",teacher_name AS "teacherName",created_at AS "createdAt",(CASE WHEN $1::text='admin' OR owner_id=$2 OR EXISTS(SELECT 1 FROM memberships WHERE user_id=$2 AND channel_id=channels.id) THEN COALESCE(counts.total,0) ELSE 0 END) AS "postCount" FROM channels LEFT JOIN (SELECT channel_id,count(*)::int AS total FROM posts GROUP BY channel_id) counts ON counts.channel_id=channels.id ORDER BY created_at DESC`,[user.role,user.id]),query(`SELECT l.id,l.title,l.subject,l.book,l.description,l.owner_id AS "ownerId",l.teacher_name AS "teacherName",l.channel_id AS "channelId",c.name AS "channelName",l.created_at AS "createdAt",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='audio') AS "hasAudio",EXISTS(SELECT 1 FROM media m WHERE m.lecture_id=l.id AND kind='pdf') AS "hasPdf" FROM lectures l LEFT JOIN channels c ON c.id=l.channel_id WHERE ($1::text='admin' OR ($1::text='teacher' AND (l.owner_id=$2 OR c.owner_id=$2)) OR ($1::text IN ('student','representative') AND l.channel_id IS NOT NULL AND EXISTS(SELECT 1 FROM memberships mb WHERE mb.user_id=$2 AND mb.channel_id=l.channel_id))) ORDER BY l.created_at DESC`,[user.role,user.id]),query('SELECT channel_id FROM memberships WHERE user_id=$1',[user.id]),user.role==='admin'?query(`SELECT u.id,i.name,i.active,i.login_code_hash IS NOT NULL AS "hasCode" FROM invites i JOIN users u ON u.email=i.email AND u.role='teacher' WHERE i.active ORDER BY i.name`):Promise.resolve({rows:[]}),query('SELECT id,message,created_at AS "createdAt",read_at AS "readAt" FROM notifications WHERE student_id=$1 ORDER BY created_at DESC LIMIT 100',[user.id])]); res.json({channels:c.rows,lectures:l.rows.map(x=>({...x,audioUrl:x.hasAudio?`/api/lectures/${x.id}/media/audio`:'',pdfUrl:x.hasPdf?`/api/lectures/${x.id}/media/pdf`:''})),joined:j.rows.map(x=>x.channel_id),invites:i.rows,notifications:n.rows}); }));
 app.use('/api/attendance',requireUser,createAttendanceRouter({query,pool,id}));
 app.get('/api/admin/representatives',requireUser,wrap(async(req,res)=>{
  admin(req);
  const {rows}=await query(`SELECT COALESCE(ri.email,u.email) AS email, COALESCE(ri.name,u.name) AS name,
- COALESCE(ri.group_id,gm.group_id) AS "groupId",g.name AS "groupName",COALESCE(ri.active,false) AS active,u.id AS "userId"
+ COALESCE(ri.group_id,gm.group_id) AS "groupId",g.name AS "groupName",COALESCE(ri.active,false) AS active,u.id AS "userId",ri.login_code_hash,ri.login_code_sealed
  FROM representative_invites ri FULL JOIN (SELECT id,email,name FROM users WHERE role='representative') u ON u.email=ri.email
  LEFT JOIN student_group_members gm ON gm.student_id=u.id
  LEFT JOIN student_groups g ON g.id=COALESCE(ri.group_id,gm.group_id)
  ORDER BY name,email`);
- res.json(rows);
+ res.set('Cache-Control','private, no-store').json(rows.map(({login_code_hash,login_code_sealed,...row}) => ({
+  ...row, hasCode:Boolean(login_code_hash), code:openTeacherCode(login_code_sealed,login_code_hash),
+ })));
 }));
 app.post('/api/admin/representatives',requireUser,wrap(async(req,res)=>{
  admin(req);
- const email=emailKey(req.body.email),name=clean(req.body.name,70),groupId=req.body.groupId;
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!valid(name,70)||!validUUID(groupId))throw fail(400,'اكتب اسم الممثل وبريده واختر شعبته.');
- const {rowCount}=await query('SELECT 1 FROM student_groups WHERE id=$1',[groupId]);
- if(!rowCount)throw fail(400,'الشعبة غير موجودة.');
- const {rows:existing}=await query('SELECT role FROM users WHERE email=$1',[email]);
- if(existing.length&&existing[0].role!=='representative')throw fail(409,'هذا البريد مستخدم لحساب آخر.');
- const requested=String(req.body.inviteCode||'').trim();
- if(requested&&!/^[A-Za-z0-9_-]{12,64}$/.test(requested))throw fail(400,'رمز الدعوة يجب أن يتكون من 12 إلى 64 حرفاً أو رقماً.');
- const code=requested||randomBytes(18).toString('base64url');
- await query(`INSERT INTO representative_invites(email,name,group_id,active,code_hash) VALUES($1,$2,$3,$4,$5)
- ON CONFLICT(email) DO UPDATE SET name=EXCLUDED.name,group_id=EXCLUDED.group_id,active=EXCLUDED.active,code_hash=EXCLUDED.code_hash`,[email,name,groupId,req.body.active!==false,digestToken(code)]);
- // Existing representative moves with the invitation to the new group.
- await query(`INSERT INTO student_group_members(group_id,student_id)
- SELECT $2,u.id FROM users u WHERE u.email=$1 AND u.role='representative'
- ON CONFLICT(student_id) DO UPDATE SET group_id=EXCLUDED.group_id`,[email,groupId]);
- res.json({ok:true,inviteCode:code});
+ const {groupId,active,identifier}=req.body;
+ const name=clean(req.body.name,70),code=normalizeTeacherCode(req.body.code);
+ if(!valid(name,70)||!validUUID(groupId)||((!identifier||code)&&!/^\d{6,20}$/.test(code))) {
+  throw fail(400,'أدخل اسم الممثل وشعبته ورمزًا من ٦ إلى ٢٠ رقمًا.');
+ }
+ const codeHash=code?await hashTeacherCode(code):null;
+ const sealed=codeHash?sealTeacherCode(code,codeHash):null;
+ if(codeHash&&!sealed)throw fail(503,'تهيئة مفتاح عرض رموز الدخول مطلوبة.');
+ const client=await pool.connect();
+ try {
+  await client.query('BEGIN');
+  const {rowCount:group}=await client.query('SELECT 1 FROM student_groups WHERE id=$1 FOR KEY SHARE',[groupId]);
+  if(!group)throw fail(400,'الشعبة غير موجودة.');
+  const userId=id();
+  const email=identifier?emailKey(identifier):`${userId}@representatives.invalid`;
+  const {rows:[invite]}=await client.query('SELECT login_code_hash FROM representative_invites WHERE email=$1 FOR UPDATE',[email]);
+  const {rows:[account]}=await client.query('SELECT id,role FROM users WHERE email=$1 FOR UPDATE',[email]);
+  if(account&&account.role!=='representative')throw fail(409,'هذا المعرّف تابع لحساب آخر.');
+  if(identifier&&!account&&!invite)throw fail(404,'حساب الممثل غير موجود.');
+  if(!codeHash&&!invite?.login_code_hash)throw fail(400,'عيّن رمز الدخول لهذا الممثل.');
+  if(account)await client.query('UPDATE users SET name=$2 WHERE id=$1',[account.id,name]);
+  else await client.query("INSERT INTO users (id,email,name,password_hash,role) VALUES($1,$2,$3,'','representative')",[userId,email,name]);
+  await client.query(`INSERT INTO representative_invites(email,name,group_id,active,code_hash,login_code_hash,login_code_sealed)
+   VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET name=EXCLUDED.name,group_id=EXCLUDED.group_id,
+   active=EXCLUDED.active,login_code_hash=COALESCE(EXCLUDED.login_code_hash,representative_invites.login_code_hash),
+   login_code_sealed=COALESCE(EXCLUDED.login_code_sealed,representative_invites.login_code_sealed)`,
+   [email,name,groupId,active!==false,digestToken(userId),codeHash,sealed]);
+  await client.query(`INSERT INTO student_group_members(group_id,student_id) VALUES($1,$2)
+   ON CONFLICT(student_id) DO UPDATE SET group_id=EXCLUDED.group_id`,[groupId,account?.id||userId]);
+  await client.query('COMMIT');
+ }catch(error){
+  await client.query('ROLLBACK');
+  if(error.constraint==='representative_login_code_unique')throw fail(409,'هذا الرمز مستخدم لممثل آخر.');
+  throw error;
+ }finally{client.release();}
+ res.set('Cache-Control','no-store').json({ok:true});
 }));
 app.delete('/api/admin/representatives/:email',requireUser,wrap(async(req,res)=>{
  admin(req);
