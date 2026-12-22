@@ -68,7 +68,8 @@ export default function CloudAccount({ onLogin }) {
       onChange={event => { setAccountType(event.target.value); setLoginCode(''); setPassword(''); setError(''); }}>
       <option value="student">طالب</option>
       {!registering && <option value="teacher">أستاذ</option>}
-      {!registering && <><option value="representative">ممثل شعبة</option><option value="staff">إدارة</option></>}
+      {!registering && <option value="representative">ممثل شعبة</option>}
+      {!registering && <option value="staff">الإدارة</option>}
     </SchoolSelect>
     <form onSubmit={submit}>
       {!codeLogin && !staff && <label>الاسم الكامل<input value={name} onChange={event => setName(event.target.value)} required maxLength={70} autoComplete={registering ? 'name' : 'username'} /></label>}
