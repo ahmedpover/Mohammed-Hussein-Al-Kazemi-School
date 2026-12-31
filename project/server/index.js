@@ -328,7 +328,7 @@ app.delete('/api/admin/representatives/:email',requireUser,wrap(async(req,res)=>
  res.json({ok:true});
 }));
 app.get('/api/admin/channel-teachers',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,i.name,i.subjects FROM users u JOIN invites i ON i.email=u.email WHERE u.role='teacher' AND i.active=true ORDER BY i.name,u.email`); res.json(rows); }));
-app.get('/api/admin/students',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,u.name,u.email,u.created_at AS "createdAt",u.role,g.name AS "groupName",COALESCE(json_agg(DISTINCT c.subject) FILTER(WHERE c.subject IS NOT NULL),'[]'::json) AS subjects,COUNT(DISTINCT m.channel_id)::int AS "channelCount" FROM users u LEFT JOIN memberships m ON m.user_id=u.id LEFT JOIN channels c ON c.id=m.channel_id LEFT JOIN student_group_members gm ON gm.student_id=u.id LEFT JOIN student_groups g ON g.id=gm.group_id WHERE u.role IN ('student','representative') GROUP BY u.id,g.id ORDER BY u.created_at DESC`); res.json(rows); }));
+app.get('/api/admin/students',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,u.name,u.email,u.created_at AS "createdAt",u.role,g.id AS "groupId",g.name AS "groupName",COALESCE(json_agg(DISTINCT c.subject) FILTER(WHERE c.subject IS NOT NULL),'[]'::json) AS subjects,COUNT(DISTINCT m.channel_id)::int AS "channelCount" FROM users u LEFT JOIN memberships m ON m.user_id=u.id LEFT JOIN channels c ON c.id=m.channel_id LEFT JOIN student_group_members gm ON gm.student_id=u.id LEFT JOIN student_groups g ON g.id=gm.group_id WHERE u.role IN ('student','representative') GROUP BY u.id,g.id ORDER BY u.created_at DESC`); res.json(rows); }));
 app.get('/api/admin/student-groups',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT g.id,g.name,g.created_at AS "createdAt",COUNT(gm.student_id)::int AS "studentCount" FROM student_groups g LEFT JOIN student_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.created_at DESC`);res.json(rows); }));
 app.post('/api/admin/student-groups',requireUser,wrap(async(req,res)=>{ admin(req);const name=clean(req.body?.name,80);if(!valid(name,80))throw fail(400,'اكتب اسم المجموعة بحد أقصى ٨٠ حرفًا.');try{const {rows}=await query('INSERT INTO student_groups(id,name) VALUES($1,$2) RETURNING id,name,created_at AS "createdAt"',[id(),name]);res.status(201).json({...rows[0],studentCount:0});}catch(e){if(e.code==='23505')throw fail(409,'توجد مجموعة بهذا الاسم مسبقًا.');throw e;} }));
 app.get('/api/admin/student-groups/unassigned',requireUser,wrap(async(req,res)=>{admin(req);const {rows}=await query(`SELECT u.id,u.name,u.email,u.created_at AS "createdAt" FROM users u LEFT JOIN student_group_members gm ON gm.student_id=u.id WHERE u.role='student' AND gm.student_id IS NULL ORDER BY u.name`);res.json(rows);}));
@@ -340,7 +340,40 @@ app.get('/api/admin/student-groups/:id/students',requireUser,wrap(async(req,res)
    FROM memberships m JOIN channels c ON c.id=m.channel_id WHERE m.user_id=u.id
  ) subjects ON true
  WHERE gm.group_id=$1 ORDER BY u.name`,[req.params.id]);res.json({group:groups[0],students});}));
-app.post('/api/admin/student-groups/:id/members',requireUser,wrap(async(req,res)=>{admin(req);const studentIds=[...new Set(Array.isArray(req.body?.studentIds)?req.body.studentIds:[])];if(!studentIds.length||studentIds.length>500)throw fail(400,'حدد طالبًا واحدًا على الأقل.');const {rowCount}=await query('SELECT 1 FROM student_groups WHERE id=$1',[req.params.id]);if(!rowCount)throw fail(404,'المجموعة غير موجودة.');const client=await pool.connect();try{await client.query('BEGIN');const {rows}=await client.query(`SELECT id FROM users WHERE id=ANY($1::uuid[]) AND role='student' FOR UPDATE`,[studentIds]);if(rows.length!==studentIds.length)throw fail(400,'بعض الحسابات المحددة غير موجودة أو ليست حسابات طلاب.');const {rows:existing}=await client.query('SELECT student_id FROM student_group_members WHERE student_id=ANY($1::uuid[])',[studentIds]);if(existing.length)throw fail(409,'أحد الطلاب المحددين أصبح ضمن مجموعة أخرى؛ حدّث القائمة وحاول مجددًا.');for(const studentId of studentIds)await client.query('INSERT INTO student_group_members(group_id,student_id) VALUES($1,$2)',[req.params.id,studentId]);await client.query('COMMIT');}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}res.json({ok:true,added:studentIds.length});}));
+app.post('/api/admin/student-groups/:id/members', requireUser, wrap(async (req, res) => {
+ admin(req);
+ const { id: groupId } = req.params;
+ const { studentIds } = req.body ?? {};
+ if (!validUUID(groupId)) throw fail(400, 'معرّف المجموعة غير صالح.');
+ if (!Array.isArray(studentIds) || !studentIds.length || studentIds.length > 500 || !studentIds.every(validUUID)) {
+  throw fail(400, 'اختر من طالب واحد إلى ٥٠٠ طالب.');
+ }
+ const ids = [...new Set(studentIds.map(studentId => studentId.toLowerCase()))];
+ const client = await pool.connect();
+ try {
+  await client.query('BEGIN');
+  const group = await client.query('SELECT id FROM student_groups WHERE id=$1 FOR KEY SHARE', [groupId]);
+  if (!group.rowCount) throw fail(404, 'المجموعة غير موجودة.');
+  const students = await client.query(
+   "SELECT id FROM users WHERE id=ANY($1::uuid[]) AND role='student' ORDER BY id FOR UPDATE", [ids],
+  );
+  if (students.rowCount !== ids.length) throw fail(400, 'بعض الحسابات المحددة غير موجودة أو ليست حسابات طلاب.');
+  const result = await client.query(`
+   INSERT INTO student_group_members (group_id, student_id)
+   SELECT $1, student_id FROM unnest($2::uuid[]) AS students(student_id)
+   ON CONFLICT (student_id) DO UPDATE SET group_id=EXCLUDED.group_id, created_at=now()
+   WHERE student_group_members.group_id IS DISTINCT FROM EXCLUDED.group_id
+  `, [groupId, ids]);
+  await client.query('COMMIT');
+  res.json({ ok:true, added:result.rowCount });
+ } catch (error) {
+  await client.query('ROLLBACK');
+  throw error;
+ } finally {
+  client.release();
+ }
+}));
+
 app.delete('/api/admin/student-groups/:groupId/members/:studentId',requireUser,wrap(async(req,res)=>{admin(req);const {rows:member}=await query('SELECT role FROM users WHERE id=$1',[req.params.studentId]);if(member[0]?.role==='representative')throw fail(403,'شعبة الممثل تتغير من قائمة ممثلي الشعب فقط.');const {rowCount}=await query('DELETE FROM student_group_members WHERE group_id=$1 AND student_id=$2',[req.params.groupId,req.params.studentId]);if(!rowCount)throw fail(404,'الطالب غير موجود في هذه المجموعة.');res.json({ok:true});}));
 app.delete('/api/admin/student-groups/:id',requireUser,wrap(async(req,res)=>{admin(req);const {rowCount:hasLessons}=await query('SELECT 1 FROM attendance_lessons WHERE group_id=$1 LIMIT 1',[req.params.id]);if(hasLessons)throw fail(409,'لا يمكن حذف شعبة لها سجلات حضور؛ احتفظ بها لأجل التقارير السابقة.');const {rowCount}=await query('DELETE FROM student_groups WHERE id=$1',[req.params.id]);if(!rowCount)throw fail(404,'المجموعة غير موجودة.');res.json({ok:true});}));
 app.get('/api/admin/students/:id',requireUser,wrap(async(req,res)=>{ admin(req); const {rows}=await query(`SELECT u.id,u.name,u.email,u.role,u.created_at AS "createdAt",g.name AS "groupName"
