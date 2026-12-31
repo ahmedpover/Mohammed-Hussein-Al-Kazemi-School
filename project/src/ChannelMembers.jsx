@@ -83,9 +83,16 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
   function addSelected(event) {
     event.preventDefault();
     void change(async () => {
-      const result = await addChannelMembers(channel.id, selected);
-      setSelected([]);
-      return result;
+      let added = 0;
+      for (let start = 0; start < selected.length; start += 500) {
+        const batch = selected.slice(start, start + 500);
+        const result = await addChannelMembers(channel.id, batch);
+        added += result.added;
+        const completed = new Set(batch);
+        setSelected(ids => ids.filter(id => !completed.has(id)));
+        setAvailable(students => students.filter(student => !completed.has(student.id)));
+      }
+      return { added };
     }, ({ added }) => added ? `أُضيف الطلاب إلى القناة. عددهم: ${added}.` : 'جميع الطلاب المحدّدين أعضاء في القناة بالفعل.', () => {
       if (addingRef.current) onCancelAdd();
     });
@@ -105,6 +112,15 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
   const search = adding ? availableSearch : memberSearch;
   const setSearch = adding ? setAvailableSearch : setMemberSearch;
   const shown = list.filter(student => matches(student, search) && (!adding || !group || student.groupName === group));
+
+  const allShownSelected = shown.length > 0 && shown.every(student => selected.includes(student.id));
+
+  function toggleShown() {
+    const shownIds = new Set(shown.map(student => student.id));
+    setSelected(ids => allShownSelected
+      ? ids.filter(id => !shownIds.has(id))
+      : [...new Set([...ids, ...shownIds])]);
+  }
 
   return <section className="section-block channel-members">
     <button className="back-button" onClick={adding ? onCancelAdd : onBack} disabled={busy}>
@@ -134,12 +150,17 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
             {groups.map(name => <option key={name} value={name}>{name}</option>)}
           </SchoolSelect>}
         </div>
+        {adding && shown.length > 0 && <div className="group-select-tools">
+          <button type="button" className="text-button" onClick={toggleShown}>
+            {allShownSelected ? 'إلغاء تحديد النتائج' : search.trim() || group ? 'تحديد جميع النتائج' : 'تحديد الكل'}
+          </button>
+        </div>}
         {shown.length ? <ul className="channel-member-list">
           {shown.map(student => {
             const checked = selected.includes(student.id);
             return <li key={student.id} className={adding && checked ? 'channel-member-selected' : undefined}>
               {adding ? <label>
-                <input type="checkbox" checked={checked} disabled={selected.length >= 500 && !checked} onChange={event => {
+                <input type="checkbox" checked={checked} onChange={event => {
                   const include = event.target.checked;
                   setSelected(ids => include ? [...ids, student.id] : ids.filter(id => id !== student.id));
                 }} />
