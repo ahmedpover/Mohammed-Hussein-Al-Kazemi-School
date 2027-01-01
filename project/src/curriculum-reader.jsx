@@ -9,7 +9,9 @@ export function parseCurriculumBook(source) {
   template.innerHTML = source;
   const main = template.content.querySelector('main');
   const nav = template.content.querySelector('nav');
-  const units = main ? [...main.children].filter(node => node.tagName === 'SECTION' && node.id) : [];
+  // Keep the original footnotes in storage, but omit their standalone pages from Aqaid reading and navigation.
+  const isAqaid = template.content.querySelector('title')?.textContent.trim() === 'عقائد الإمامية';
+  const units = main ? [...main.children].filter(node => node.tagName === 'SECTION' && node.id && !(isAqaid && /^notes-\d+$/.test(node.id))) : [];
   if (!nav || !units.length) throw new Error('ملف الكتاب لا يحتوي على فهرس ومتن صالحين.');
   const unitForAnchor = new Map();
   for (const unit of units) {
