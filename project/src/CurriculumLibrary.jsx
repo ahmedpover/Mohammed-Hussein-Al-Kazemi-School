@@ -142,7 +142,7 @@ export default function CurriculumLibrary({ role, route, open, close }) {
 
   const listed = curriculumBooks.filter(item => (admin || available?.includes(item.id)) && (!subject || item.subject === subject));
   return <section className="curriculum-shell">
-    <header className="curriculum-heading"><span>كتب الدراسة</span><h2>مكتبة المنهج</h2></header>
+    <header className="school-heading"><BookOpen aria-hidden="true" size={24} /><h2>مكتبة المنهج</h2></header>
     <div className="curriculum-filters" role="group" aria-label="المواد">
       {['', ...new Set(curriculumBooks.map(item => item.subject))].map(label => <button key={label} type="button" aria-pressed={subject === label} onClick={() => setSubject(label)}>{label || 'الكل'}</button>)}
     </div>

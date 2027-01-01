@@ -1,0 +1,105 @@
+/* Shared school palette and section signs */
+.cloud-app {
+  --paper-edge:color-mix(in srgb,var(--line) 72%,var(--surface));
+  --sage-wash:color-mix(in srgb,var(--teal) 10%,var(--surface));
+  --ochre-wash:color-mix(in srgb,var(--gold) 14%,var(--surface));
+  --panel-depth:0 4px 14px #30271108;
+}
+.cloud-app .school-heading {
+  background:linear-gradient(110deg,#2d624f,#123e32 75%);
+  color:#fffaf0;
+  display:flex;
+  align-items:center;
+  gap:13px;
+  isolation:isolate;
+  overflow:hidden;
+  position:relative;
+  padding:18px 22px;
+  margin:0 0 20px;
+  border-radius:19px;
+  box-shadow:0 5px 14px #14372b12;
+}
+.school-heading::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:url('./lattice.svg') left center;
+  mask-image:linear-gradient(to right,#000,transparent 48%);
+  opacity:.36;
+}
+.cloud-app .school-heading h2 {font-size:clamp(25px,3vw,32px);color:inherit;margin:0;line-height:1.45;overflow-wrap:anywhere}
+.school-heading > svg {box-sizing:content-box;flex:none;padding:10px;background:#ffffff12;border:1px solid #efd99d40;color:#f7dc9e;border-radius:14px}
+.cloud-app .sidebar {background:var(--surface);border-color:var(--paper-edge)}
+.cloud-app .sidebar .side-link {border-radius:13px;gap:12px;height:auto;min-height:46px;padding-block:8px;color:var(--ink)}
+.cloud-app .side-link svg {flex:none;color:var(--teal)}
+.cloud-app .sidebar .side-link:hover {background:var(--sage-wash)}
+.cloud-app .sidebar .side-link.active {background:#174837;color:#fffaf0;border:0}
+.cloud-app .side-link.active svg {color:#f5d69a}
+.cloud-app .sidebar .logout,.cloud-app .logout svg {color:var(--muted)}
+.cloud-app .topbar {background:var(--surface);border-color:var(--paper-edge)}
+.cloud-app .avatar {border-radius:50%;background:var(--ochre-wash);color:var(--ink)}
+.cloud-app :is(.mobile-menu-toggle,.mobile-menu-close,.school-dialog-close) {border-radius:50%;background:var(--sage-wash);color:var(--teal)}
+.cloud-app :is(.section-block,.qa-panel,.account-card,.channel-search,.channel-empty,.channel-join-required,.attendance-panel,.detail-header,.player-card,.qa-form,.qa-detail,.push-opt-in) {
+  border-radius:19px;
+  border-color:var(--paper-edge);
+  box-shadow:var(--panel-depth);
+}
+.cloud-app :is(.section-head,.qa-panel-head) h3 {font-size:clamp(21px,2.4vw,26px);line-height:1.5}
+.cloud-app :is(.section-head,.qa-head) p {line-height:1.8;margin-block:4px 0}
+.cloud-app :is(.lecture-row,.channel-list-item,.student-group-card,.attendance-student-row,.attendance-history-row,.qa-item,.qa-overview>div,.attendance-metric,.multi-account-item,.curriculum-item,.curriculum-book,.channel-member-info,.study-choice) {
+  border-radius:15px;
+  border-color:var(--paper-edge);
+}
+.cloud-app :is(.lecture-row,.channel-list-item,.student-group-card,.curriculum-book,.qa-item) {box-shadow:var(--panel-depth)}
+.cloud-app :is(.round-icon.mint,.channel-card-icon,.group-card-icon,.curriculum-index,.account-medallion) {
+  border-radius:13px;
+  color:var(--teal);
+  background:var(--sage-wash);
+  border:none;
+}
+.cloud-app :is(.channel-list-item,.student-group-card,.curriculum-book):nth-child(even) :is(.group-card-icon,.channel-card-icon,.curriculum-index) {
+  color:var(--gold);
+  background:var(--ochre-wash);
+}
+.cloud-app .curriculum-book .curriculum-index {
+  border-radius:5px 9px 9px 5px;
+  height:52px;
+  border-inline-start:3px solid currentColor;
+  box-shadow:inset 0 -4px var(--surface),0 1px var(--line);
+}
+.cloud-app .curriculum-book .curriculum-item {padding-block:15px}
+.cloud-app .curriculum-book-text strong {line-height:1.55}
+.cloud-app .curriculum-filters button,.cloud-app .qa-filters button {border-radius:30px;min-height:44px}
+.cloud-app .curriculum-filters button[aria-pressed=true] {background:#215441;color:#fffaf0;border-color:#215441}
+.cloud-app .channels-area {gap:14px}
+.cloud-app .channel-grid {gap:9px}
+.cloud-app .channel-create-action {justify-self:start}
+.cloud-app .channel-list-head {margin:2px 0}
+.cloud-app .channel-list-head span {font-size:12px;color:var(--muted)}
+.cloud-app .channel-list-open {padding:10px 12px}
+.cloud-app .lecture-stack {gap:10px}
+.cloud-app .lecture-main strong {line-height:1.65}
+.cloud-app .lecture-main span {line-height:1.8}
+.cloud-app :is(.quiet-empty,.qa-empty,.channel-empty) {background:var(--surface-soft);border:1px dashed var(--line);border-radius:15px;color:var(--muted);padding:24px 12px;text-align:center}
+.cloud-app :is(.primary-button,.secondary-button,.outline-button,.lecture-row .row-action,.school-select-trigger,.school-select-option,.admin-search,.qa-search,.attendance-search,.curriculum-search,.channel-search input,.curriculum-reader-tools button,.curriculum-reader-nav button),
+.cloud-app form :is(input:not([type=checkbox],[type=radio],[type=range]),textarea) {border-radius:12px}
+.cloud-app :is(.primary-button,.secondary-button,.outline-button,.row-action) {min-height:44px;line-height:1.6}
+.cloud-app :is(button,a,input,textarea,summary):focus-visible {outline:2px solid var(--teal);outline-offset:2px}
+.cloud-app .cloud-auth .account-medallion {color:var(--teal);background:var(--sage-wash)}
+.cloud-app .account-tabs {gap:6px;padding:4px;border:none;background:var(--surface-soft);border-radius:15px}
+.cloud-app .account-tabs button {border:none;border-radius:12px;min-height:44px}
+.cloud-app .account-tabs button.active {background:#194937;color:#fffaf0;box-shadow:var(--panel-depth)}
+@media(max-width:800px){
+  .cloud-app .school-heading {padding:13px 15px;gap:11px;margin-bottom:16px;border-radius:17px}
+  .school-heading > svg {padding:8px}
+  .cloud-app .qa-head {gap:10px}
+  .cloud-app .lecture-row {padding:12px;gap:10px}
+  .cloud-app .channel-search>div {gap:7px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .cloud-app :is(.side-link,.channel-list-open,.curriculum-item,.student-group-card,.qa-item,.lecture-row) {transition:background-color .18s,border-color .18s,box-shadow .18s}
+  @media(hover:hover){
+    .cloud-app :is(.channel-list-open,button.curriculum-item,.student-group-card,.lecture-row,.qa-item):hover {border-color:var(--teal);background:var(--surface-soft)}
+  }
+}
