@@ -1,3 +1,4 @@
+import PagedList from './PagedList.jsx';
 import React, { useEffect, useState } from 'react';
 import { api, json } from './api.js';
 import SchoolSelect from './SchoolSelect.jsx';
@@ -110,7 +111,7 @@ export function AdminAccountProfiles({ onSaved }) {
     {!accounts && !error && <p role="status">جارٍ تحميل الحسابات…</p>}
     {accounts && <>
       <label className="admin-search"><input type="search" aria-label="البحث عن حساب" placeholder="ابحث بالاسم أو البريد أو الشعبة" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <ul className="channel-member-list profile-account-list">
+      <PagedList as="ul" key={search} size={6} className="channel-member-list profile-account-list">
         {filtered.map(item => <li key={item.id}>
           <span className="channel-member-info">
             <strong>{item.name}</strong><small>{roles[item.role]}{item.groupName && ` · ${item.groupName}`}</small>
@@ -119,7 +120,7 @@ export function AdminAccountProfiles({ onSaved }) {
           <EditName name={item.name} endpoint={`/admin/accounts/${item.id}/name`} loginName={item.role === 'student'}
             onSaved={result => { setAccounts(current => current.map(account => account.id === result.id ? { ...account, name: result.name } : account)); onSaved(result); }} />
         </li>)}
-      </ul>
+      </PagedList>
       {!filtered.length && <p className="quiet-empty">لا توجد حسابات مطابقة.</p>}
     </>}
   </section>;

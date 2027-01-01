@@ -1,3 +1,4 @@
+import PagedList from './PagedList.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, AudioLines, BookOpen, Check, Clock3, FileQuestion, Globe2, ImagePlus, LockKeyhole, Mic, Plus, RefreshCw, Search, Send, Square, Trash2, UserRound, Users, Volume2, X } from 'lucide-react';
@@ -72,10 +73,10 @@ export default function Questions({role,userId}) {
         <div className="qa-library-top"><h4>صندوق الأسئلة</h4><button type="button" className="qa-refresh" onClick={()=>loadList().catch(e=>setError(e.message))}><RefreshCw size={17}/> تحديث</button></div>
         <div className="qa-filters" role="group" aria-label="تصنيف الأسئلة">{tabs.map(([id,label])=><button key={id} type="button" onClick={()=>setFilter(id)} className={filter===id?'selected':''} aria-pressed={filter===id}>{label}</button>)}</div>
         <label className="qa-search"><Search size={20}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث بعنوان السؤال أو محتواه..." aria-label="البحث عن سؤال"/></label>
-        {loading?<p className="qa-empty">جارٍ تحميل الأسئلة…</p>:busy?<p className="qa-empty">جارٍ فتح السؤال…</p>:shown.length?<div className="qa-items">{shown.map(q=><button type="button" className="qa-item" onClick={()=>openQuestion(q)} key={q.id}>
+        {loading?<p className="qa-empty">جارٍ تحميل الأسئلة…</p>:busy?<p className="qa-empty">جارٍ فتح السؤال…</p>:shown.length?<PagedList key={JSON.stringify([filter,search])} size={4} className="qa-items">{shown.map(q=><button type="button" className="qa-item" onClick={()=>openQuestion(q)} key={q.id}>
           <div className="qa-item-heading"><span className="qa-topic">{q.topic}</span><span className={`qa-status ${q.published?'published':'pending'}`}>{q.published?'إجابة عامة منشورة':q.answerCount?'توجد إجابة خاصة':'بانتظار النشر'}</span></div>
           <strong>{q.title}</strong><p>{short(q.body)}</p><div className="qa-item-footer"><span>{q.audience==='all'?<><Users size={14}/> إلى جميع الأساتذة والإدارة</>:<><UserRound size={14}/> إلى {q.teacherName||'أستاذ محدد'}</>}</span><span>{prettyDate(q.createdAt)}</span></div>
-        </button>)}</div>:<div className="qa-empty"><BookOpen size={28}/><p>لا توجد أسئلة في هذا القسم حاليًا.</p></div>}
+        </button>)}</PagedList>:<div className="qa-empty"><BookOpen size={28}/><p>لا توجد أسئلة في هذا القسم حاليًا.</p></div>}
       </div>
     </>}
   </section>;

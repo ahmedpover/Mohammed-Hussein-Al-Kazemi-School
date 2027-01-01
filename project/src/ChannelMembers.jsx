@@ -1,3 +1,4 @@
+import PagedList from './PagedList.jsx';
 import { useSchoolDialogs } from './SchoolDialogs.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -155,7 +156,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
             {allShownSelected ? 'إلغاء تحديد النتائج' : search.trim() || group ? 'تحديد جميع النتائج' : 'تحديد الكل'}
           </button>
         </div>}
-        {shown.length ? <ul className="channel-member-list">
+        {shown.length ? <PagedList as="ul" key={JSON.stringify([adding,memberSearch,availableSearch,group])} size={8} className="channel-member-list">
           {shown.map(student => {
             const checked = selected.includes(student.id);
             return <li key={student.id} className={adding && checked ? 'channel-member-selected' : undefined}>
@@ -173,7 +174,7 @@ export default function ChannelMembers({ channel, canAdd, userId, adding, onAdd,
               </>}
             </li>;
           })}
-        </ul> : <p className="quiet-empty">{list.length ? 'لا توجد نتائج مطابقة.' : adding ? 'لا يوجد طلاب مسجّلون متاحون للإضافة.' : 'لا يوجد طلاب منضمّون إلى القناة.'}</p>}
+        </PagedList> : <p className="quiet-empty">{list.length ? 'لا توجد نتائج مطابقة.' : adding ? 'لا يوجد طلاب مسجّلون متاحون للإضافة.' : 'لا يوجد طلاب منضمّون إلى القناة.'}</p>}
         {adding && <div className="channel-member-submit">
           <button className="primary-button" disabled={!selected.length} type="submit">إضافة الطلاب المحدّدين ({selected.length})</button>
         </div>}

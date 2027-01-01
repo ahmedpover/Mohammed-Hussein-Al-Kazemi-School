@@ -1,3 +1,4 @@
+import PagedList from './PagedList.jsx';
 import SchoolSelect from './SchoolSelect.jsx';
 import { useMotionState } from './motion.js';
 import React, { useState } from 'react';
@@ -72,7 +73,7 @@ export default function Channels({ role, userId, channelTeachers = [], channels,
       {!isTeacher && !isAdmin && <form className="channel-search" onSubmit={event => { event.preventDefault(); setLookedUp(search.trim().replace(/^@/, '').toLowerCase()); }}><label htmlFor="channel-handle-search">البحث بمعرّف القناة</label><div><Hash size={19} /><input id="channel-handle-search" dir="ltr" value={search} onChange={event => { setSearch(event.target.value); setLookedUp(''); }} placeholder="مثال: fiqh_stage1" autoComplete="off" /><button className="primary-button" type="submit"><Search size={17} /> بحث</button></div></form>}
       {!isTeacher && lookedUp && <div className="channel-results"><h3>نتيجة البحث</h3>{found ? <ChannelRow channel={found} joined={joined.includes(found.id)} onOpen={() => setActiveId(found.id)} onJoin={() => onJoin(found.id)} /> : <div className="channel-empty"><Search size={24} /><p>لا توجد قناة بهذا المعرّف. تأكد من كتابته كما أعطاك الأستاذ.</p></div>}</div>}
       <div className="channel-list-head"><h3>{isAdmin ? 'جميع القنوات' : isTeacher ? 'قنوات المواد' : 'قنواتي'}</h3><span>عدد القنوات: {mine.length}</span></div>
-      {mine.length ? <div className="channel-grid">{mine.map(channel => <ChannelRow key={channel.id} channel={channel} onOpen={() => setActiveId(channel.id)} />)}</div> : <div className="channel-empty"><Users size={27} /><p>{isAdmin ? 'لا توجد قنوات بعد.' : isTeacher ? 'لم تنشئ قناة بعد. ابدأ بقناة لمادة تدرّسها.' : 'لم تنضم إلى أي قناة بعد. ابحث عن معرّف قناة المادة.'}</p></div>}
+      {mine.length ? <PagedList size={8} className="channel-grid">{mine.map(channel => <ChannelRow key={channel.id} channel={channel} onOpen={() => setActiveId(channel.id)} />)}</PagedList> : <div className="channel-empty"><Users size={27} /><p>{isAdmin ? 'لا توجد قنوات بعد.' : isTeacher ? 'لم تنشئ قناة بعد. ابدأ بقناة لمادة تدرّسها.' : 'لم تنضم إلى أي قناة بعد. ابحث عن معرّف قناة المادة.'}</p></div>}
     {createOpen && <CreateChannel channels={channels} isAdmin={isAdmin} teachers={channelTeachers} allowedSubjects={allowedSubjects} teachersError={teachersError} onClose={() => setCreateOpen(false)} onCreate={async channel => { const id = await onCreate(channel); setCreateOpen(false); setActiveId(id || channel.id); }} />}
   </div>;
 }
@@ -108,7 +109,7 @@ function ChannelDetail({ channel, lectures, canRead, onBack, onJoin, onOpenLectu
         <button type="button" aria-pressed={section === 'messages'} onClick={() => setSection('messages')}>الرسائل</button>
       </div>
       {section === 'lectures' ? <section aria-label="محاضرات القناة">
-        {recentLectures.length ? <ul className="compact-channel-lectures">{recentLectures.map(lecture =>
+        {recentLectures.length ? <PagedList as="ul" size={8} className="compact-channel-lectures">{recentLectures.map(lecture =>
           <li key={lecture.id}>
             <button type="button" onClick={() => onOpenLecture?.(lecture.id)}>
               <span className="compact-channel-lecture-title"><strong>{lecture.title}</strong>{lecture.date && <small>{lecture.date}</small>}</span>
@@ -116,7 +117,7 @@ function ChannelDetail({ channel, lectures, canRead, onBack, onJoin, onOpenLectu
                 : lecture.pdfUrl && <FileText size={18} aria-label="ملف PDF" />}
             </button>
           </li>
-        )}</ul> : <p className="quiet-empty">لم تُنشر محاضرات بعد.</p>}
+        )}</PagedList> : <p className="quiet-empty">لم تُنشر محاضرات بعد.</p>}
       </section> : null}
       <div hidden={section !== 'messages'}>{children}</div>
     </> : <button type="button" className="primary-button" onClick={onJoin}>الانضمام إلى القناة</button>}
