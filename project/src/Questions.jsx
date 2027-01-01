@@ -55,7 +55,7 @@ export default function Questions({role,userId}) {
   const tabs=studentRole(role)?[['mine','أسئلتي'],['published','الأسئلة العامة']]:role==='teacher'?[['direct','موجّهة إليّ'],['general','أسئلة عامة'],['published','المكتبة المنشورة']]:[['all','جميع الأسئلة'],['general','الموجّهة للجميع'],['direct','الموجّهة للأساتذة'],['published','المنشورة']];
   return <section className="qa-shell" dir="rtl">
     <div className="qa-head">
-      <div><span className="qa-eyebrow">المدرسة / التواصل العلمي</span><h3>الأسئلة والأجوبة</h3><p>{studentRole(role)?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، بنصّ أو صورة أو تسجيل صوتي.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
+      <div><p>{studentRole(role)?'اسأل أساتذتك وتابع إجاباتهم في مكان واحد.':role==='teacher'?'أجب عن أسئلة طلابك، بنصّ أو صورة أو تسجيل صوتي.':'اطلع على كل الأسئلة والإجابات، وأجب عن الأسئلة الموجّهة للجميع.'}</p></div>
       {studentRole(role)&&<button type="button" className="primary-button qa-create" onClick={()=>{setSelected(null);setCreating(true);setNotice('');setError('');}}><Plus size={18}/> سؤال جديد</button>}
     </div>
     {notice&&<div role="status" className="qa-banner qa-success"><Check size={19}/>{notice}<button type="button" onClick={()=>setNotice('')} aria-label="إخفاء التنبيه"><X size={17}/></button></div>}
