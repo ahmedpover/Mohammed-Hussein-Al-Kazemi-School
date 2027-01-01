@@ -1,3 +1,4 @@
+import PagedList from './PagedList.jsx';
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Users } from 'lucide-react';
 import { useSchoolDialogs } from './SchoolDialogs.jsx';
@@ -62,7 +63,7 @@ export default function Representatives() {
       })}><Plus size={17}/> إضافة ممثل</button>
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
-    {people.length ? <div className="lecture-stack">{people.map(person => <article className="lecture-row" key={person.email}>
+    {people.length ? <PagedList size={6} className="lecture-stack">{people.map(person => <article className="lecture-row" key={person.email}>
       <div className="round-icon mint"><Users size={19}/></div>
       <div className="lecture-main">
         <strong>{person.name} {!person.active && ' (موقوف)'}</strong>
@@ -76,7 +77,7 @@ export default function Representatives() {
       <button type="button" className="row-action danger-text" disabled={busy} onClick={() => remove(person)}>
         <Trash2 size={15}/> {person.userId ? 'حذف الحساب' : 'إلغاء الدعوة'}
       </button>
-    </article>)}</div> : <p className="quiet-empty">لم تُضَف حسابات لممثلي الشعب بعد.</p>}
+    </article>)}</PagedList> : <p className="quiet-empty">لم تُضَف حسابات لممثلي الشعب بعد.</p>}
     {form && <form className="cloud-invite-form" onSubmit={submit}>
       <h3>بيانات ممثل الشعبة</h3>
       <label>اسم الممثل<input required maxLength={70} value={form.name} onChange={event => setForm({ ...form, name: event.target.value })}/></label>

@@ -33,3 +33,28 @@
 .unassigned-summary[aria-expanded="true"] .unassigned-chevron { transform: rotate(-90deg); }
 .registry-student-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .registry-student-group { font-size: 12px; overflow-wrap: anywhere; }
+
+.cloud-app .student-sheet {padding:0 16px}
+.student-sheet > header {display:flex;align-items:flex-start;gap:12px;padding:18px 0}
+.student-sheet > header > svg {flex:none;box-sizing:content-box;padding:10px;border-radius:50%;background:var(--sage-wash);color:var(--teal)}
+.student-sheet > header h3 {font-size:22px;line-height:1.5;margin:0}
+.student-sheet > header strong {color:var(--teal);font-size:14px}
+.student-sheet > header p {font-size:12px;line-height:1.7;color:var(--muted);margin:3px 0 0;text-align:right}
+.student-sheet > details {border-top:1px solid var(--line);padding:0;scroll-margin-top:90px}
+.student-sheet > details[open] {padding-bottom:16px}
+.student-sheet > details > summary {display:flex;align-items:center;gap:10px;cursor:pointer;min-height:58px;font-size:15px;font-weight:700;list-style:none;color:var(--teal)}
+.student-sheet summary::-webkit-details-marker {display:none}
+.student-sheet summary svg {width:20px;flex:none}
+.student-sheet summary svg:last-child {margin-inline-start:auto;width:17px}
+.student-sheet details[open] summary svg:last-child {transform:rotate(-90deg)}
+.student-sheet > .sheet-danger > summary {color:#a13f38}
+.dark .student-sheet > .sheet-danger > summary {color:#ffa99d}
+.student-sheet .student-channels {margin:0}
+.student-sheet .channel-members-heading h3 {display:none}
+.student-sheet .channel-member-info strong {line-height:1.55}
+.cloud-app .student-sheet .attendance-history {padding:0;border:0;margin:0;box-shadow:none}
+.student-sheet .attendance-history .section-head :is(h3,.overline) {display:none}
+.student-sheet .sheet-danger p {font-size:14px}
+.student-lists:not([hidden]) {display:contents}
+.admin-students:has(.student-sheet) {gap:6px}
+.admin-students:has(.student-sheet) > .back-button {margin:0;justify-self:start}
