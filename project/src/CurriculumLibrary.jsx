@@ -183,6 +183,7 @@ export default function CurriculumLibrary({ role, route, open, close }) {
 }
 
 const coverTitles = {
+  'aqaid-imamiyya': 'عقائد الإمامية',
   masail: 'المسائل المنتخبة', mantiq: 'المنطق', qatr: 'قطر الندى',
   tuhfa: 'التحفة السنية', 'khulasat-al-mantiq': 'خلاصة المنطق',
 };

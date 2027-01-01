@@ -1,4 +1,5 @@
 import express from 'express';
+import { readFile } from 'node:fs/promises';
 import { curriculumBooks } from '../src/curriculum-books.js';
 
 export async function initCurriculumLibrary(query) {
@@ -7,6 +8,10 @@ export async function initCurriculumLibrary(query) {
     content text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
   )`);
+  // Install the supplied book once. Preserve any later administrator revision.
+  const content = await readFile(new URL('./books/Aqaid-Al-Imamiyya.html', import.meta.url), 'utf8');
+  await query('INSERT INTO curriculum_books (id, content) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+    ['aqaid-imamiyya', content]);
 }
 
 export function installCurriculumLibrary(app, { query, requireUser, wrap, fail, admin }) {
