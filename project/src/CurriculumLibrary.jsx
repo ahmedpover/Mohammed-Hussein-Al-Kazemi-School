@@ -16,7 +16,17 @@ export default function CurriculumLibrary({ role, route, open, close }) {
   const [bookError, setBookError] = useState(null);
   const [retry, setRetry] = useState(0);
   const [subject, setSubject] = useState('');
-  const [fontSize, setFontSize] = useState(24);
+  const [fontSize, setFontSize] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('school-reading-size'));
+      if (saved >= 18 && saved <= 34 && saved % 2 === 0) return saved;
+    } catch { /* Device storage is optional. */ }
+    return 22;
+  });
+  function resizeText(size) {
+    setFontSize(size);
+    try { localStorage.setItem('school-reading-size', String(size)); } catch { /* Session only. */ }
+  }
   const [pageZoom, setPageZoom] = useState(100);
   const [search, setSearch] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -55,6 +65,10 @@ export default function CurriculumLibrary({ role, route, open, close }) {
     target?.scrollIntoView({ block: 'start' });
     target?.focus({ preventScroll: true });
   }, [unit, route.anchor]);
+
+  useEffect(() => {
+    if (!unit) window.scrollTo(0, 0);
+  }, [book?.id, unit]);
 
   const go = (next, replace = false) => open({ page: 'curriculum', ...next }, { replace });
   function openBook(id) {
@@ -95,29 +109,29 @@ export default function CurriculumLibrary({ role, route, open, close }) {
     };
     const scanned = book.scanned;
     return <section className="curriculum-shell curriculum-reading" aria-label={book.title}>
+      <div className="curriculum-reader-tools">
+        <button type="button" className="text-button" onClick={() => close({ page: 'curriculum', bookId: book.id })}><List size={17}/> الفهرس</button>
+        {scanned ? <div role="group" aria-label="تكبير الصفحة">
+          <button type="button" aria-label="تصغير الصفحة" disabled={pageZoom <= 100} onClick={() => setPageZoom(zoom => zoom - 25)}>−</button>
+          <button type="button" aria-label="تكبير الصفحة" disabled={pageZoom >= 200} onClick={() => setPageZoom(zoom => zoom + 25)}>+</button>
+        </div> : <div role="group" aria-label="حجم الخط"><small>الخط</small>
+          <button type="button" aria-label="تصغير الخط" disabled={fontSize <= 18} onClick={() => resizeText(fontSize - 2)}>أ−</button>
+          <button type="button" aria-label="تكبير الخط" disabled={fontSize >= 34} onClick={() => resizeText(fontSize + 2)}>أ+</button>
+        </div>}
+      </div>
       <header className="curriculum-reader-head" ref={readerTop} tabIndex={-1}>
-        <div className="curriculum-reader-nav">
-          <button type="button" onClick={() => move(-1)} disabled={readerIndex === 0} aria-label="الموضع السابق"><ChevronRight size={21}/></button>
-          <span>{formatNumber.format(readerIndex + 1)} / {formatNumber.format(parsed.entries.length)}</span>
-          <button type="button" onClick={() => move(1)} disabled={readerIndex === parsed.entries.length - 1} aria-label="الموضع التالي"><ChevronLeft size={21}/></button>
-        </div>
         <p>{book.title} {unit.pageLabel && <bdi>{unit.pageLabel}</bdi>}</p>
         <h2>{unit.title}</h2>
-        <div className="curriculum-reader-tools">
-          <button type="button" className="text-button" onClick={() => close({ page: 'curriculum', bookId: book.id })}><List size={17}/> الفهرس</button>
-          {scanned ? <div role="group" aria-label="تكبير الصفحة">
-            <button type="button" aria-label="تصغير الصفحة" disabled={pageZoom <= 100} onClick={() => setPageZoom(zoom => zoom - 25)}>−</button>
-            <button type="button" aria-label="تكبير الصفحة" disabled={pageZoom >= 200} onClick={() => setPageZoom(zoom => zoom + 25)}>+</button>
-          </div> : <div role="group" aria-label="حجم الخط">
-            <button type="button" aria-label="تصغير الخط" disabled={fontSize <= 18} onClick={() => setFontSize(size => size - 2)}>أ−</button>
-            <button type="button" aria-label="تكبير الخط" disabled={fontSize >= 34} onClick={() => setFontSize(size => size + 2)}>أ+</button>
-          </div>}
-        </div>
       </header>
       <article className={scanned ? 'curriculum-text curriculum-scanned' : 'curriculum-text'} data-book={book.id}
         style={scanned ? { '--page-zoom': pageZoom + '%' } : { '--reading-size': fontSize + 'px' }}>
         {[...unit.node.childNodes].map((child, index) => renderBookText(child, index))}
       </article>
+      <div className="curriculum-reader-nav">
+        <button type="button" onClick={() => move(-1)} disabled={readerIndex === 0}><ChevronRight size={18}/> السابق</button>
+        <span>{formatNumber.format(readerIndex + 1)} من {formatNumber.format(parsed.entries.length)}</span>
+        <button type="button" onClick={() => move(1)} disabled={readerIndex === parsed.entries.length - 1}>التالي <ChevronLeft size={18}/></button>
+      </div>
     </section>;
   }
 
@@ -126,7 +140,7 @@ export default function CurriculumLibrary({ role, route, open, close }) {
     const found = parsed?.toc.filter(entry => searchKey(entry.label).includes(searchKey(search.trim())));
     return <section className="curriculum-shell">
       <button type="button" className="back-button" onClick={() => close({ page: 'curriculum' })}><ArrowRight size={18}/> مكتبة المنهج</button>
-      <header className="curriculum-heading"><span>{book.subject}</span><h2>{book.title}</h2><p>{book.author}</p></header>
+      <header className="curriculum-heading"><BookCover book={book}/><div><span>{book.subject}</span><h2>{book.title}</h2><p>{book.author}</p></div></header>
       {parsed ? <>
         <label className="curriculum-search"><Search size={18} aria-hidden="true"/><input type="search" aria-label="البحث في الفهرس" placeholder="ابحث عن باب أو موضوع" value={search} onChange={event => setSearch(event.target.value)}/></label>
         {found.length ? <ol className="curriculum-list">{found.map(entry => <li key={entry.index}>
@@ -168,9 +182,20 @@ export default function CurriculumLibrary({ role, route, open, close }) {
   </section>;
 }
 
+const coverTitles = {
+  masail: 'المسائل المنتخبة', mantiq: 'المنطق', qatr: 'قطر الندى',
+  tuhfa: 'التحفة السنية', 'khulasat-al-mantiq': 'خلاصة المنطق',
+};
+
+function BookCover({ book }) {
+  return <span className="book-binding" data-volume={book.id} aria-hidden="true">
+    <span>{coverTitles[book.id] || book.subject}</span>
+  </span>;
+}
+
 function BookCard({ book }) {
   return <>
-    <span className="curriculum-index" aria-hidden="true"><BookOpen size={23}/></span>
+    <BookCover book={book}/>
     <span className="curriculum-book-text"><small>{book.subject}</small><strong>{book.title}</strong><span>{book.author}</span></span>
   </>;
 }

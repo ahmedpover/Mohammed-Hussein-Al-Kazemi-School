@@ -49,6 +49,9 @@ export function renderBookText(node, key) {
   const children = [...node.childNodes].map((child, i) => renderBookText(child, i));
   if (!allowedTags.has(tag)) return <React.Fragment key={key}>{children}</React.Fragment>;
   const props = { key, id: node.id ? 'reading-' + node.id : undefined };
+  if (tag === 'p' && searchKey(node.textContent.trim()) === 'بسم الله الرحمن الرحيم') {
+    props.className = 'reading-basmala';
+  }
   if (tag === 'a') return React.createElement('span', props, children);
   if (tag === 'br' || tag === 'hr') return React.createElement(tag, props);
   if (['td', 'th'].includes(tag)) {
