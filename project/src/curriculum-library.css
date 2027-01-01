@@ -132,3 +132,5 @@ button.curriculum-item:hover { background: var(--surface-soft); }
   .curriculum-reader-nav button {font-size:14px;padding-inline:6px}
 }
 .curriculum-text .reading-basmala {text-align:center;font-family:Amiri,serif;font-weight:700}
+
+.book-binding[data-volume=aqaid-imamiyya]{--cloth:#4e5340}
