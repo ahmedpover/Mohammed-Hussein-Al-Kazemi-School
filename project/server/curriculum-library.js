@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { curriculumBooks } from '../src/curriculum-books.js';
 
@@ -8,10 +9,32 @@ export async function initCurriculumLibrary(query) {
     content text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
   )`);
-  // Install the supplied book once. Preserve any later administrator revision.
+  // Install the supplied, Quran-proofread book on fresh databases.
+  const bookId = 'aqaid-imamiyya';
   const content = await readFile(new URL('./books/Aqaid-Al-Imamiyya.html', import.meta.url), 'utf8');
   await query('INSERT INTO curriculum_books (id, content) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
-    ['aqaid-imamiyya', content]);
+    [bookId, content]);
+  // One-time correction of the original January 1 seed only. Never overwrite
+  // administrator edits or other books. The WHERE content check also prevents
+  // losing an administrator edit made concurrently with startup.
+  const { rows: [current] } = await query('SELECT content FROM curriculum_books WHERE id=$1', [bookId]);
+  if (!current) return;
+  if (current.content === content) {
+    console.info('AQAID_QURAN_AUDIT_VERIFIED');
+    return;
+  }
+  const originalBlobSha = createHash('sha1')
+    .update('blob ' + Buffer.byteLength(current.content, 'utf8') + '\0')
+    .update(current.content, 'utf8').digest('hex');
+  if (originalBlobSha !== '663ed458bf40bdeb61d9d92b55e5ee8310946ab0') {
+    console.info('AQAID_QURAN_AUDIT_SKIPPED_CUSTOM_CONTENT');
+    return;
+  }
+  const { rows: updated } = await query(
+    'UPDATE curriculum_books SET content=$2, updated_at=now() WHERE id=$1 AND content=$3 RETURNING id',
+    [bookId, content, current.content]);
+  if (updated.length === 1) console.info('AQAID_QURAN_AUDIT_APPLIED');
+  else console.info('AQAID_QURAN_AUDIT_SKIPPED_CONCURRENT_EDIT');
 }
 
 export function installCurriculumLibrary(app, { query, requireUser, wrap, fail, admin }) {
